@@ -222,7 +222,6 @@ declare global {
         setVisibleSession?: (sessionId: string | null) => Promise<string | null>;
         /** Tells the host how the visible conversation shows its browser, so Escape inside a full-screen page can leave full screen. */
         setPresentation?: (sessionId: string | null, mode: BrowserPresentationMode) => Promise<boolean>;
-        /** A small JPEG preview of the visible conversation's on-screen tab, or null when none may be captured. */
         /** Brings the popped-out browser window to the front. Only for the person's own action. */
         focusWindow?: () => Promise<boolean>;
         /** A new thread's first message made it this session: its browser tabs become the session's. */
@@ -241,6 +240,8 @@ declare global {
         closeAllTabs?: () => Promise<string[]>;
         closeSessionTabs?: (sessionId: string) => Promise<string[]>;
         selectTab?: (tabId: string) => Promise<string>;
+        /** A small PNG preview of one tab's current frame for the chat activity card, or null when none may be captured. */
+        captureThumbnail?: (tabId: string) => Promise<string | null>;
         reorderTabs?: (tabIds: string[]) => Promise<BrowserPanelTab[]>;
         taskControl?: (tabId: string, action: "pause" | "resume") => Promise<void>;
         listTabs?: () => Promise<BrowserPanelTab[]>;

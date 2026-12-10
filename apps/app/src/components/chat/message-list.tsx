@@ -16,6 +16,7 @@ import {
   LoaderCircle,
   MoreHorizontal,
   Pencil,
+  Reply,
   Split,
   Undo2,
   WifiOff,
@@ -64,6 +65,8 @@ import { TodoWriteTool } from "@/components/tools/todowrite"
 import { WebfetchTool } from "@/components/tools/webfetch"
 import { WebsearchTool } from "@/components/tools/websearch"
 import { useMessageList, useSessionErrorMessage } from "@/components/chat/message-list-provider"
+import { MessageSelectionActions } from "@/components/chat/message-selection-actions"
+import { BrowserActivityCard } from "@/components/chat/browser-activity-card"
 import { TaskSuggestions } from "@/components/chat/task-suggestions"
 import { useSessionReferencesMaybe, type SessionReferences } from "@/components/chat/session-reference-context"
 import { SessionReferenceLink } from "@/components/chat/session-reference-link"
@@ -82,6 +85,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { ActionContextMenu } from "@/components/ui/action-context-menu"
+import { ActionMenuItems } from "@/components/ui/action-menu-items"
+import { sessionReferenceHref } from "@/components/chat/session-reference"
+import { formatMessageReferenceText } from "@/react-app/domains/session/surface/composer/session-reference-token"
+import { copyReferenceAction } from "@/react-app/domains/session/sidebar/copy-reference"
 import type { MenuAction } from "@/components/ui/action-menu-model"
 import {
   Collapsible,
@@ -647,6 +654,32 @@ function FileMessage({ part, tone }: FileMessageProps) {
   )
 }
 
+/**
+ * The per-message "…" menu. For now it carries a single option, "Copiar
+ * referencia": copying that message's reference to paste into another chat.
+ */
+function MessageMoreActionsMenu({ referenceText }: { referenceText: string }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={t("chat_ui.message_actions")}
+            title={t("chat_ui.message_actions")}
+          >
+            <MoreHorizontal />
+          </Button>
+        }
+      />
+      <DropdownMenuContent align="end" side="bottom" sideOffset={4} className="w-56">
+        <ActionMenuItems actions={[copyReferenceAction(referenceText)]} variant="dropdown" />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
 interface CopyMessageButtonProps {
   messages: UIMessage[]
 }
@@ -1003,7 +1036,7 @@ function renderUserText(text: string, highlightQuery: string | undefined, refere
 
 const UserMessage = React.memo(
   ({ message, isStreaming }: UserMessageProps) => {
-    const { onRevertToUserMessage, onEditUserMessage, highlightQuery, readOnly } = useMessageList()
+    const { onRevertToUserMessage, onEditUserMessage, onReplyToMessage, highlightQuery, readOnly } = useMessageList()
     const references = useSessionReferencesMaybe()
     const wall = messageAutoAccessWall(message.metadata)
     const { sessionId, workspaceId } = useMessageList()
@@ -1017,6 +1050,12 @@ const UserMessage = React.memo(
       onOpenTarget(target)
     }
     const messageText = React.useMemo(() => getMessagesText([message]), [message])
+    const referenceText = formatMessageReferenceText({
+      workspaceId,
+      sessionId,
+      title: references?.resolve(sessionReferenceHref({ workspaceId, sessionId }))?.title ?? "",
+      messageId: message.id,
+    })
     // Edit puts every chip back in the composer as the same chip.
     const editMessage = () => {
       const draft = composerDraftFromSentParts(message.parts)
@@ -1031,6 +1070,12 @@ const UserMessage = React.memo(
     const menuActions: MenuAction[] = []
     if (messageText) menuActions.push(
       { type: "item", id: "copy", label: "Copy", icon: <Copy className="size-4" />, onSelect: () => navigator.clipboard.writeText(messageText) },
+    )
+    if (onReplyToMessage && messageText) menuActions.push(
+      { type: "item", id: "reply", label: t("chat_ui.reply_to_message"), icon: <Reply className="size-4" />, disabled: readOnly || Boolean(wall), onSelect: () => onReplyToMessage({ messageId: message.id, text: messageText }) },
+    )
+    if (referenceText) menuActions.push({ ...copyReferenceAction(referenceText), dataAttributes: { "data-message-menu-copy-reference": true } })
+    if (messageText) menuActions.push(
       { type: "item", id: "edit", label: "Edit message", icon: <Pencil className="size-4" />, disabled: readOnly || Boolean(wall), onSelect: editMessage },
     )
     if (!wall) menuActions.push(
@@ -1099,6 +1144,19 @@ const UserMessage = React.memo(
                   >
                     <MessageTimestamp message={message} className="mr-1.5" />
                     <CopyMessageButton messages={[message]} />
+                    {onReplyToMessage && messageText ? (
+                      <MessageAction tooltip={t("chat_ui.reply_to_message")}>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={t("chat_ui.reply_to_message")}
+                          disabled={readOnly}
+                          onClick={() => onReplyToMessage({ messageId: message.id, text: messageText })}
+                        >
+                          <Reply />
+                        </Button>
+                      </MessageAction>
+                    ) : null}
                     {messageText ? (
                       <MessageAction tooltip="Edit message">
                         <Button
@@ -1123,6 +1181,7 @@ const UserMessage = React.memo(
                         <Undo2 />
                       </Button>
                     </MessageAction>
+                    {referenceText ? <MessageMoreActionsMenu referenceText={referenceText} /> : null}
                   </MessageActions>
                 )}
               </div>
@@ -1653,7 +1712,8 @@ function MessageGroup({
 }: AssistantMessageGroupProps) {
   const referenceFeedback = useComexWorkspaceEnabled();
   const workedPrefix = referenceFeedback ? "Ha trabajado durante" : "Worked for";
-  const { onForkAtMessage, forkingMessageId, showThinking, readOnly, getConnectionDecision, resolveReplyModelTitle, autoRoutes, resolveAutoRouteName, sessionId } = useMessageList()
+  const { onForkAtMessage, forkingMessageId, onReplyToMessage, showThinking, readOnly, getConnectionDecision, resolveReplyModelTitle, autoRoutes, resolveAutoRouteName, sessionId, workspaceId } = useMessageList()
+  const references = useSessionReferencesMaybe()
   const connectionCardParts = React.useMemo(() => connectionCardPartIds(items, getConnectionDecision), [items, getConnectionDecision])
   const newestAppCalls = React.useMemo(() => new Set(newestAppCallIds.split("\n")), [newestAppCallIds])
   const lastItem = items[items.length - 1]
@@ -1706,11 +1766,21 @@ function MessageGroup({
   // Same actions, in the same order, as the buttons below the reply, and only
   // once those buttons show (a finished reply with text).
   const replyText = getMessagesText(renderableItems.map((item) => item.message))
+  const replyReferenceText = lastTextMessage ? formatMessageReferenceText({
+    workspaceId,
+    sessionId,
+    title: references?.resolve(sessionReferenceHref({ workspaceId, sessionId }))?.title ?? "",
+    messageId: lastTextMessage.message.id,
+  }) : null
   const replyMenuActions: MenuAction[] = []
   if (lastTextMessage && !isStreaming) {
     if (replyText) replyMenuActions.push(
       { type: "item", id: "copy", label: "Copy", icon: <Copy className="size-4" />, onSelect: () => navigator.clipboard.writeText(replyText) },
     )
+    if (onReplyToMessage && replyText) replyMenuActions.push(
+      { type: "item", id: "reply", label: t("chat_ui.reply_to_message"), icon: <Reply className="size-4" />, disabled: readOnly, onSelect: () => onReplyToMessage({ messageId: lastTextMessage.message.id, text: replyText }) },
+    )
+    if (replyReferenceText) replyMenuActions.push({ ...copyReferenceAction(replyReferenceText), dataAttributes: { "data-message-menu-copy-reference": true } })
     if (lastRealItem && onForkAtMessage) replyMenuActions.push(
       { type: "item", id: "branch", label: forkingMessageId === lastRealItem.message.id ? t("chat_ui.branching") : t("chat_ui.branch_in_new_chat"), icon: <Split className="size-4 rotate-90" />, disabled: Boolean(forkingMessageId), onSelect: () => onForkAtMessage(lastRealItem.message.id) },
     )
@@ -1929,6 +1999,7 @@ function MessageGroup({
         </Message>
       ))}
       {renderItems(proseItems, stepItems.length, collapseSteps || panelLive)}
+      {isLastGroup ? <BrowserActivityCard sessionId={sessionId} live={isStreaming} /> : null}
       {computerHistory ? <Message className="mx-auto flex w-full max-w-3xl flex-col px-2 md:px-10">
         <ComputerSessionHistory key={computerHistory.id} history={computerHistory} active={isLiveGroup && parentActive} renderAction={part => <ToolMessage part={part} />}
           live={computerWorking && isLastGroup ? { watching: watchingComputer, onWatch: watching => useComputerSessionHistoryStore.getState().setWatching(sessionId, watching) } : undefined}
@@ -1966,6 +2037,20 @@ function MessageGroup({
                 {forkingMessageId === lastRealItem.message.id ? <span role="status" className="sr-only">Branching...</span> : null}
               </>
             ) : null}
+            {onReplyToMessage && lastTextMessage && replyText ? (
+              <MessageAction tooltip={t("chat_ui.reply_to_message")}>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t("chat_ui.reply_to_message")}
+                  disabled={readOnly}
+                  onClick={() => onReplyToMessage({ messageId: lastTextMessage.message.id, text: replyText })}
+                >
+                  <Reply />
+                </Button>
+              </MessageAction>
+            ) : null}
+            {replyReferenceText ? <MessageMoreActionsMenu referenceText={replyReferenceText} /> : null}
           </MessageActions>
            <MessageTimestamp message={lastItem.message} />
           </div>
@@ -2060,6 +2145,7 @@ export function shouldShowRunReconnecting(status: ThreadStatus, syncDegraded: bo
 
 export function MessageList({ messages, messageIdReplacements, status, activityStatus, retryStatus, syncHealth, viewport, sessionErrorHandled = false, backgroundTasksInComposer = false }: MessageListProps) {
   const referenceFeedback = useComexWorkspaceEnabled();
+  const selectionOwnerId = React.useId();
   const { workspaceId, sessionId, onStopSubagentSession, resolveReplyModelTitle, autoRoutes, resolveAutoRouteName } = useMessageList()
   // Only this turn's reply: before it starts there is no model to show, never the previous turn's.
   const workingModel = React.useMemo<WorkingModel | null>(() => {
@@ -2198,6 +2284,7 @@ export function MessageList({ messages, messageIdReplacements, status, activityS
       activityStatus={activityStatus}
       currentToolCallIds={currentToolCallIds}
     >
+      <div data-selection-owner={selectionOwnerId} style={{ display: "contents" }}>
       <ProgressiveMessageList
         groups={items}
         groupKeyReplacements={messageIdReplacements}
@@ -2271,6 +2358,8 @@ export function MessageList({ messages, messageIdReplacements, status, activityS
         {error && !hasSessionErrorMessage && !sessionErrorHandled ? <ErrorMessage error={error} /> : null}
         {steadyLiveTurn ? <LiveTurnReserve key={sessionId} active={runActive || status === "submitted"} /> : null}
       </ProgressiveMessageList>
+      <MessageSelectionActions ownerId={selectionOwnerId} />
+      </div>
     </CurrentToolLifecycleProvider>
     </BuiltAppPreviewSync>
     </AppPanelLiveContext.Provider>

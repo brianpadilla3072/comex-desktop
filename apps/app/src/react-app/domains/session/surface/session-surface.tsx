@@ -78,7 +78,11 @@ import { decodeComposerMentionValue, encodeComposerMentionValue, type ComposerMe
 import { openDesktopUrl } from "@/app/lib/desktop";
 import { parseSlashCommandInvocation } from "./composer/slash-command";
 import type { SentMessageDraft } from "./composer/sent-message-tokens";
-import { COMPOSER_DRAFT_TOKEN_RE, COMPOSER_PILL_TOKEN_GLOBAL_RE, composerPillText, parseComposerPillToken } from "./composer/composer-pills";
+import { COMPOSER_DRAFT_TOKEN_RE, COMPOSER_PILL_TOKEN_GLOBAL_RE, composerPillText, parseComposerPillToken, splitTextSessionRoutes } from "./composer/composer-pills";
+import { messageReplyDraftBlock } from "./composer/session-reference-token";
+import { annotationStoreKey, sessionAnnotationsFromStore, useMessageAnnotationsStore } from "./composer/annotations-store";
+import { MessageAnnotationsPill } from "./composer/message-annotations-pill";
+import { newSessionDraftOwnerKey, openNewSessionDraft } from "../chat/new-session-destination";
 import { createPastedTextChip, insertDraftToken, resolvePastedTextPlaceholders } from "./composer/pasted-text";
 import {
   canAdmitNextQueuedItem,
@@ -2360,7 +2364,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
       }
       if (pill?.kind === "skill") return [{ type: "skill", name: pill.name } satisfies ComposerDraft["parts"][number]];
       if (pill?.kind === "session") {
-        return [{ type: "session", workspaceId: pill.workspaceId, sessionId: pill.sessionId, title: pill.title } satisfies ComposerDraft["parts"][number]];
+        return [{ type: "session", workspaceId: pill.workspaceId, sessionId: pill.sessionId, title: pill.title, ...(pill.messageId ? { messageId: pill.messageId } : {}) } satisfies ComposerDraft["parts"][number]];
       }
       const attachmentMatch = segment.match(/^\[attachment (.+)\]$/);
       if (attachmentMatch) {
@@ -2383,6 +2387,16 @@ export function SessionSurface(props: SessionSurfaceProps) {
         if (kind === "agent") return [{ type: "agent", name: value } satisfies ComposerDraft["parts"][number]];
         if (kind === "file") return [{ type: "file", path: value, label: value } satisfies ComposerDraft["parts"][number]];
       }
+      // A bare task route typed or pasted by hand sends as a session pill,
+      // exactly like the composer's `#` picker token.
+      const routePieces = splitTextSessionRoutes(segment);
+      if (routePieces.some((piece) => typeof piece !== "string")) {
+        return routePieces.flatMap((piece): ComposerDraft["parts"] => typeof piece === "string"
+          ? (piece ? [{ type: "text", text: piece } satisfies ComposerDraft["parts"][number]] : [])
+          : piece.kind === "session"
+            ? [{ type: "session", workspaceId: piece.workspaceId, sessionId: piece.sessionId, title: piece.title } satisfies ComposerDraft["parts"][number]]
+            : []);
+      }
       return [{ type: "text", text: segment } satisfies ComposerDraft["parts"][number]];
     });
     // Expand paste placeholders in resolvedText so the model receives
@@ -2400,9 +2414,28 @@ export function SessionSurface(props: SessionSurfaceProps) {
     }
     // A selected Connect skill is a mention, even though its label starts with /.
     const slashCommand = text.trimStart().startsWith("[connect-skill ") ? null : parseSlashCommandInvocation(resolved);
+    // Pending per-message annotations ride along first: each one is a session
+    // pill pointing at its exact message plus the quoted passage and comment.
+    // Draft resets (empty text, no source composer) never capture them.
+    const pendingAnnotations = (text.trim() || nextAttachments.length > 0 || sourceComposer)
+      ? sessionAnnotationsFromStore(props.workspaceId, props.sessionId)
+      : [];
+    const annotationParts: ComposerDraft["parts"] = pendingAnnotations.flatMap((annotation) => [
+      {
+        type: "session" as const,
+        workspaceId: annotation.workspaceId,
+        sessionId: annotation.sessionId,
+        title: props.sessionTitle ?? "",
+        messageId: annotation.messageId,
+      } satisfies ComposerDraft["parts"][number],
+      {
+        type: "text" as const,
+        text: `${annotation.selectedText.split("\n").map((line) => `> ${line}`).join("\n")}${annotation.comment ? `\n\n${t("chat_ui.annotation_user_comment")} ${annotation.comment}` : ""}`,
+      } satisfies ComposerDraft["parts"][number],
+    ]);
     return {
       mode: "prompt",
-      parts,
+      parts: [...annotationParts, ...parts],
       attachments: nextAttachments,
       text,
       resolvedText: resolved,
@@ -2579,7 +2612,8 @@ export function SessionSurface(props: SessionSurfaceProps) {
     const originalDraft = submittedComposer?.draft ?? draft;
     const sourceAttachments = submittedComposer?.attachments ?? attachments;
     const text = originalDraft.trim();
-    if (!text && sourceAttachments.length === 0) return;
+    const pendingAnnotations = sessionAnnotationsFromStore(props.workspaceId, props.sessionId);
+    if (!text && sourceAttachments.length === 0 && pendingAnnotations.length === 0) return;
     const focusedComposer = document.activeElement;
     const savedComposer = snapshotComposerSessionState(submittedComposer ?? {
       draft: originalDraft, attachments: sourceAttachments, mentions, pasteParts, revertMessageId: null,
@@ -2592,6 +2626,9 @@ export function SessionSurface(props: SessionSurfaceProps) {
     // Immediate sends and queued sends share the same slot across all panes.
     dispatchQueuedDrain(props.sessionId, { type: "user_retry" });
     if (!claimQueuedSend(props.sessionId, nextDraft.messageId, true)) return;
+    // The annotations are captured in nextDraft's parts now; a blocked send
+    // puts them back (see restore below).
+    useMessageAnnotationsStore.getState().clearAnnotations(annotationStoreKey(props.workspaceId, props.sessionId));
     for (const attachment of sentAttachments) {
       if (attachment.kind === "image" && !attachment.previewUrl) attachment.previewUrl = URL.createObjectURL(attachment.file);
     }
@@ -2633,6 +2670,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
     const restore = () => {
       removePending();
       if (getQueuedSendGeneration(props.sessionId) !== generation) return;
+      useMessageAnnotationsStore.getState().addAnnotations(annotationStoreKey(props.workspaceId, props.sessionId), pendingAnnotations);
       const state = useComposerStateStore.getState();
       // Identity, not text equality: typing and then deleting is still a newer edit.
       if (!composerSessionHasContent(clearedComposer) && state.sessions[props.sessionId] === clearedComposer
@@ -2725,7 +2763,8 @@ export function SessionSurface(props: SessionSurfaceProps) {
     // once it can; queueing now would empty it and strand that first send.
     if (hasComposerAutoSend(props.sessionId)) return;
     const current = useComposerStateStore.getState().sessions[props.sessionId];
-    if (!current || (!current.draft.trim() && current.attachments.length === 0)) return;
+    const pendingAnnotations = sessionAnnotationsFromStore(props.workspaceId, props.sessionId);
+    if (!current || (!current.draft.trim() && current.attachments.length === 0 && pendingAnnotations.length === 0)) return;
     const savedComposer = snapshotComposerSessionState(current);
     const queuedDraft = withoutRevertTarget(buildDraft(savedComposer.draft.trim(), savedComposer.attachments, savedComposer));
     if (!queuedDraft) return;
@@ -2734,6 +2773,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
       generation: getQueuedSendGeneration(props.sessionId),
       agent: getSessionAgentSelection(props.sessionId, props.selectedAgent),
     } : undefined);
+    useMessageAnnotationsStore.getState().clearAnnotations(annotationStoreKey(props.workspaceId, props.sessionId));
     clearComposer();
   }, [archived, archiveStateKnown, appendQueuedDraft, buildDraft, clearComposer, handleSend, props.opencodeBaseUrl, props.selectedAgent, props.sessionId, sessionOwner]);
 
@@ -3884,6 +3924,47 @@ export function SessionSurface(props: SessionSurfaceProps) {
     void typeComposerText(text, messageId);
   }, [archived, mentions, props.sessionId, setComposerMentions, setComposerPasteParts, typeComposerText]);
 
+  // Per-message Reply: append the reference block (session pill pointing at
+  // that message plus its quoted text) to the draft and focus the composer,
+  // so the person's next message answers that passage.
+  const handleReplyToMessage = useCallback((input: { messageId: string; text: string }) => {
+    if (archived || !archiveStateKnown || sessionWorkHeld(props.opencodeBaseUrl, props.sessionId)) return;
+    const block = messageReplyDraftBlock({
+      workspaceId: props.workspaceId,
+      sessionId: props.sessionId,
+      title: props.sessionTitle ?? "",
+      messageId: input.messageId,
+    }, input.text);
+    if (!block) return;
+    const current = draft;
+    setComposerDraft(props.sessionId, `${current}${current && !current.endsWith("\n") ? "\n" : ""}${block}\n`);
+    window.dispatchEvent(new Event("openwork:focusPrompt"));
+  }, [archived, archiveStateKnown, draft, props.opencodeBaseUrl, props.sessionId, props.sessionTitle, props.workspaceId, setComposerDraft]);
+
+  // Selection action "Preguntar en el chat lateral": open the side-chat draft
+  // for this session and prefill it with the passage reference.
+  const handleAskInSideChat = useCallback((input: { messageId: string; text: string }) => {
+    if (archived || !archiveStateKnown) return;
+    const block = messageReplyDraftBlock({
+      workspaceId: props.workspaceId,
+      sessionId: props.sessionId,
+      title: props.sessionTitle ?? "",
+      messageId: input.messageId,
+    }, input.text);
+    if (!block) return;
+    const destination = {
+      workspaceId: props.workspaceId,
+      parent: {
+        workspaceId: props.workspaceId,
+        workspaceTitle: props.workspaceRoot.split(/[\\/]/).filter(Boolean).at(-1) ?? props.workspaceId,
+        sessionId: props.sessionId,
+      },
+    };
+    openNewSessionDraft(destination, () => {});
+    setComposerDraft(newSessionDraftOwnerKey(props.draftScope, destination), `${block}\n`);
+    window.setTimeout(() => window.dispatchEvent(new Event("openwork:focusPrompt")), 60);
+  }, [archived, archiveStateKnown, props.draftScope, props.sessionId, props.sessionTitle, props.workspaceId, props.workspaceRoot, setComposerDraft]);
+
   const handleRestoreRevertedSession = useCallback(() => {
     if (archived || !archiveStateKnown || sessionWorkHeld(props.opencodeBaseUrl, props.sessionId)) return;
     if (!props.onRestoreRevertedSession || restoringRevertedMessages) return;
@@ -4120,6 +4201,8 @@ export function SessionSurface(props: SessionSurfaceProps) {
                       onForkAtMessage={handleForkAtMessage}
                       forkingMessageId={forkingMessageId}
                       onEditUserMessage={handleEditUserMessage}
+                      onReplyToMessage={archived ? undefined : handleReplyToMessage}
+                      onAskInSideChat={archived ? undefined : handleAskInSideChat}
                       onOpenSubagentSession={props.onOpenAgents ?? openChild}
                       onOpenRemoteTask={props.onOpenRemoteTask ? openRemoteTask : undefined}
                       onStopSubagentSession={archived ? undefined : handleStopSubagentSession}
@@ -4322,9 +4405,11 @@ export function SessionSurface(props: SessionSurfaceProps) {
         onExpandPastedText={handleExpandPastedText}
         onRemovePastedText={handleRemovePastedText}
           compactTopSpacing={Boolean(composerQuestion || (props.todos ?? []).some((todo) => todo.content.trim()) || props.activePermission || computerRequest || queuedItems.length > 0 || subagentTrackerShown || backgroundTasksShown)}
-          topAccessory={
-            composerQuestion || (props.todos ?? []).some((todo) => todo.content.trim()) || props.activePermission || computerRequest || queuedItems.length > 0 || subagentTrackerShown || backgroundTasksShown ? (
-              <div>
+          topAccessory={(
+            <div>
+              <MessageAnnotationsPill workspaceId={props.workspaceId} sessionId={props.sessionId} />
+              {composerQuestion || (props.todos ?? []).some((todo) => todo.content.trim()) || props.activePermission || computerRequest || queuedItems.length > 0 || subagentTrackerShown || backgroundTasksShown ? (
+                <>
                 {queuedItems.length > 0 ? (
                   <QueuedMessagesPanel
                     items={queuedItems}
@@ -4392,9 +4477,10 @@ export function SessionSurface(props: SessionSurfaceProps) {
                   />
                   </div>
                 ) : null}
-              </div>
-            ) : null
-          }
+                </>
+              ) : null}
+            </div>
+          )}
         />
         </>}
       </div>

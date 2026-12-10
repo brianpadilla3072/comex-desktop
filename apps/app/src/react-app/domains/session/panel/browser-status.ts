@@ -21,6 +21,17 @@ export function browserNeedsPerson(tab: BrowserPanelTab | null | undefined): boo
   return tab?.browserTask?.status === "needs_attention";
 }
 
+/**
+ * The person must actually intervene (sign in, pay). The host also parks
+ * tabs in `needs_attention` after any failed operation, which is not a
+ * request for the person — only these operations are.
+ */
+export function browserNeedsIntervention(tab: BrowserPanelTab | null | undefined): boolean {
+  if (!browserNeedsPerson(tab)) return false;
+  const operation = tab?.browserTask?.operation;
+  return operation === "sign_in_required" || operation === "payment_required";
+}
+
 /** One short state line for the browser's header button. */
 export function browserStatusLabel(tab: BrowserPanelTab | null | undefined): string {
   if (!tab) return t("session_ui.browser_status_no_page");

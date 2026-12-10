@@ -104,8 +104,8 @@ export type ComposerPart =
   | { type: "connector"; name: string }
   | { type: "file"; path: string; label?: string }
   | { type: "computer"; target: "cloud" | "desktop" }
-  /** Another task picked from the composer `#` menu (`[session …]` pill). */
-  | { type: "session"; workspaceId: string; sessionId: string; title: string }
+  /** Another task picked from the composer `#` menu (`[session …]` pill); `messageId` points at one specific message in it. */
+  | { type: "session"; workspaceId: string; sessionId: string; title: string; messageId?: string }
   | { type: "paste"; id: string; label: string; text: string; lines: number };
 
 export type ComposerAttachment = {

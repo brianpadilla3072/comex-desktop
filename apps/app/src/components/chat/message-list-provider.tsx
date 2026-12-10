@@ -53,6 +53,10 @@ interface MessageListContextValue {
   forkingMessageId?: string
   /** `text` is the draft with chip tokens; `draft` names the chips' mentions and pasted text. */
   onEditUserMessage: (messageId: string, text: string, draft?: SentMessageDraft) => void
+  /** Quote one message into the composer as a reply. Absent where no composer can receive it. */
+  onReplyToMessage?: (input: { messageId: string; text: string }) => void
+  /** Ask about a passage in a fresh side chat. Absent where no side chat can open. */
+  onAskInSideChat?: (input: { messageId: string; text: string }) => void
   /** Open a sub-agent (child) session in the main chat surface. */
   onOpenSubagentSession?: (sessionId: string) => void
   /** Stop one running sub-agent (child) session without stopping the parent turn. */
@@ -95,6 +99,8 @@ interface MessageListProviderProps {
   onForkAtMessage?: (messageId: string) => void | Promise<void>
   forkingMessageId?: string
   onEditUserMessage: (messageId: string, text: string, draft?: SentMessageDraft) => void
+  onReplyToMessage?: (input: { messageId: string; text: string }) => void
+  onAskInSideChat?: (input: { messageId: string; text: string }) => void
   onOpenSubagentSession?: (sessionId: string) => void
   onStopSubagentSession?: (sessionId: string) => void | Promise<void>
   onOpenRemoteTask?: (start: RemoteThreadStart) => void
@@ -145,6 +151,8 @@ export function MessageListProvider({
   onForkAtMessage,
   forkingMessageId,
   onEditUserMessage,
+  onReplyToMessage,
+  onAskInSideChat,
   onOpenSubagentSession,
   onStopSubagentSession,
   onOpenRemoteTask,
@@ -160,6 +168,8 @@ export function MessageListProvider({
     onRevertToUserMessage,
     onForkAtMessage,
     onEditUserMessage,
+    onReplyToMessage,
+    onAskInSideChat,
     onOpenSubagentSession,
     onStopSubagentSession,
     onOpenRemoteTask,
@@ -175,6 +185,8 @@ export function MessageListProvider({
       onRevertToUserMessage,
       onForkAtMessage,
       onEditUserMessage,
+      onReplyToMessage,
+      onAskInSideChat,
       onOpenSubagentSession,
       onStopSubagentSession,
       onOpenRemoteTask,
@@ -189,6 +201,8 @@ export function MessageListProvider({
     onRevertToUserMessage,
     onForkAtMessage,
     onEditUserMessage,
+    onReplyToMessage,
+    onAskInSideChat,
     onOpenSubagentSession,
     onStopSubagentSession,
     onOpenRemoteTask,
@@ -203,6 +217,8 @@ export function MessageListProvider({
     onRevertToUserMessage: (messageId: string) => handlersRef.current.onRevertToUserMessage(messageId),
     onForkAtMessage: (messageId: string) => handlersRef.current.onForkAtMessage?.(messageId),
     onEditUserMessage: (messageId: string, text: string, draft?: SentMessageDraft) => handlersRef.current.onEditUserMessage(messageId, text, draft),
+    onReplyToMessage: (input: { messageId: string; text: string }) => handlersRef.current.onReplyToMessage?.(input),
+    onAskInSideChat: (input: { messageId: string; text: string }) => handlersRef.current.onAskInSideChat?.(input),
     onOpenSubagentSession: (sessionId: string) => handlersRef.current.onOpenSubagentSession?.(sessionId),
     onStopSubagentSession: (sessionId: string) => handlersRef.current.onStopSubagentSession?.(sessionId),
     onOpenRemoteTask: (start: RemoteThreadStart) => handlersRef.current.onOpenRemoteTask?.(start),
@@ -218,6 +234,8 @@ export function MessageListProvider({
     ),
   }), [])
   const canForkAtMessage = Boolean(onForkAtMessage)
+  const canReplyToMessage = Boolean(onReplyToMessage)
+  const canAskInSideChat = Boolean(onAskInSideChat)
   const canOpenSubagentSession = Boolean(onOpenSubagentSession)
   const canStopSubagentSession = Boolean(onStopSubagentSession)
   const canOpenRemoteTask = Boolean(onOpenRemoteTask)
@@ -270,6 +288,8 @@ export function MessageListProvider({
       composerSubagentToolCallIds,
       ...stableHandlers,
       onForkAtMessage: canForkAtMessage ? stableHandlers.onForkAtMessage : undefined,
+      onReplyToMessage: canReplyToMessage ? stableHandlers.onReplyToMessage : undefined,
+      onAskInSideChat: canAskInSideChat ? stableHandlers.onAskInSideChat : undefined,
       onOpenSubagentSession: canOpenSubagentSession
         ? stableHandlers.onOpenSubagentSession
         : undefined,
@@ -307,6 +327,8 @@ export function MessageListProvider({
       composerSubagentToolCallIds,
       stableHandlers,
       canForkAtMessage,
+      canReplyToMessage,
+      canAskInSideChat,
       canOpenSubagentSession,
       canStopSubagentSession,
       canOpenRemoteTask,

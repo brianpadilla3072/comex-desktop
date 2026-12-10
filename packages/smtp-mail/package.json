@@ -1,0 +1,33 @@
+{
+  "name": "openwork-smtp-mail",
+  "version": "0.1.0",
+  "description": "Optional MCP server that lets an agent send email through your own SMTP account",
+  "author": "OpenWork <support@openworklabs.com>",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "openwork-smtp-mail": "index.mjs"
+  },
+  "files": [
+    "index.mjs",
+    "core.mjs",
+    "README.md"
+  ],
+  "scripts": {
+    "check": "node --check index.mjs && node --check core.mjs",
+    "test": "node --test core.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/different-ai/openwork.git",
+    "directory": "packages/smtp-mail"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.1",
+    "nodemailer": "^10.1.4",
+    "zod": "^4.6.6"
+  }
+}

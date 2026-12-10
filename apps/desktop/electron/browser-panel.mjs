@@ -2340,6 +2340,19 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, che
       resetViewportEmulation(tab.view);
       return tab.tabId;
     });
+    // Small live preview for the chat's browser activity card while its tab
+    // is not on screen. Main-frame only: page pixels never leave to a guest.
+    ipcMain.handle("openwork:browser:captureThumbnail", async (event, tabId) => {
+      if (event.sender !== window()?.webContents || event.senderFrame !== window()?.webContents.mainFrame) return null;
+      const tab = getBrowserTab(String(tabId ?? ""));
+      if (!tab) return null;
+      try {
+        const frame = await captureTabFrame(tab, 480, 300, "jpeg");
+        return `data:${frame.mimeType};base64,${frame.data}`;
+      } catch {
+        return null;
+      }
+    });
     ipcMain.handle("openwork:browser:reorderTabs", (_event, tabIds) => reorderBrowserTabs(tabIds));
     ipcMain.handle("openwork:browser:taskControl", (event, tabId, action) => {
       if (event.sender !== window()?.webContents || event.senderFrame !== window()?.webContents.mainFrame || !getBrowserTab(tabId) || registry.ownerOf(tabId) !== registry.visibleSessionId()) throw new Error("Select this conversation first.");
@@ -2580,6 +2593,28 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, che
     });
   }
 
+  async function captureTabFrame(tab, maxWidth, maxHeight, format = "png") {
+    // Inactive tabs in the visible conversation can be detached from every host.
+    // Park them in the existing painting host before capture; otherwise Chromium
+    // returns the last tiny bitmap and cannot accept focused input.
+    if (!tab.background && ![window(), popOutWindow].some(host => host && !host.isDestroyed() && host.contentView.children.includes(tab.view))) enterBackgroundMode(tab);
+    await tab.emulation;
+    let timeout;
+    const image = await Promise.race([
+      tab.view.webContents.capturePage(),
+      new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error("browser_capture_timeout")), 2000); }),
+    ]).finally(() => clearTimeout(timeout));
+    const size = image.getSize();
+    if (size.width < 1 || size.height < 1) throw new Error("empty_frame");
+    const scale = Math.min(1, maxWidth / size.width, maxHeight / size.height);
+    const resized = scale < 1 ? image.resize({ width: Math.max(1, Math.round(size.width * scale)), height: Math.max(1, Math.round(size.height * scale)) }) : image;
+    const output = resized.getSize();
+    // Thumbnails for the chat card travel as JPEG: a fraction of the PNG size.
+    return format === "jpeg"
+      ? { mimeType: "image/jpeg", data: resized.toJPEG(72).toString("base64"), width: output.width, height: output.height }
+      : { mimeType: "image/png", data: resized.toPNG().toString("base64"), width: output.width, height: output.height };
+  }
+
   const webView = createBrowserWebView({
     open: (sessionId, url, options) => taskHost.request({ sessionId, operation: "open", args: { url, provider: "builtin" } }, options),
     getTab: getBrowserTab,
@@ -2590,24 +2625,7 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, che
     describe: (tab) => ({ id: tab.tabId, url: tab.view.webContents.getURL(), title: tab.view.webContents.getTitle(),
       control: taskHost.stateFor(tab.tabId).status === "paused" ? "person" : "agent",
       canGoBack: tab.view.webContents.canGoBack(), canGoForward: tab.view.webContents.canGoForward() }),
-    capture: async (tab) => {
-      // Inactive tabs in the visible conversation can be detached from every host.
-      // Park them in the existing painting host before capture; otherwise Chromium
-      // returns the last tiny bitmap and cannot accept focused input.
-      if (!tab.background && ![window(), popOutWindow].some(host => host && !host.isDestroyed() && host.contentView.children.includes(tab.view))) enterBackgroundMode(tab);
-      await tab.emulation;
-      let timeout;
-      const image = await Promise.race([
-        tab.view.webContents.capturePage(),
-        new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error("browser_capture_timeout")), 2000); }),
-      ]).finally(() => clearTimeout(timeout));
-      const size = image.getSize();
-      if (size.width < 1 || size.height < 1) throw new Error("empty_frame");
-      const scale = Math.min(1, 1600 / size.width, 1000 / size.height);
-      const resized = scale < 1 ? image.resize({ width: Math.max(1, Math.round(size.width * scale)), height: Math.max(1, Math.round(size.height * scale)) }) : image;
-      const output = resized.getSize();
-      return { mimeType: "image/png", data: resized.toPNG().toString("base64"), width: output.width, height: output.height };
-    },
+    capture: (tab) => captureTabFrame(tab, 1600, 1000),
     interact: async (tab, request) => {
       const contents = tab.view.webContents;
       if (request.operation === "navigate") {

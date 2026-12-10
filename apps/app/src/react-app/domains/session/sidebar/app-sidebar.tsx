@@ -186,6 +186,7 @@ import { SessionTitle } from "./session-title";
 import { isKeyboardFocus } from "./session-title-marquee";
 import { getSessionOrder } from "./session-order";
 import { SESSION_DRAG_TYPE, SessionDragScope, SessionReorderList, useDraggedSession, useSessionReorderTarget } from "./session-reorder";
+import { copyReferenceAction, formatSessionCopyReference, formatWorkspaceCopyReference } from "./copy-reference";
 
 /** Paper Desktop: unread #2FBE54, needs-action #E8933A (14px artboard → ~8px app). */
 const OUTCOME_DOT_UNREAD = "#2FBE54";
@@ -455,6 +456,11 @@ function useSessionMenuActions({
     icon: isPinned ? <PinOff className="size-4" /> : <Pin className="size-4" />,
     onSelect: () => store.getState().togglePin(sessionId),
   }];
+  const sessionReference = formatSessionCopyReference({ workspaceId, sessionId, title: sessionTitle });
+  if (sessionReference) actions.push({
+    ...copyReferenceAction(sessionReference),
+    dataAttributes: { "data-session-menu-copy-reference": true },
+  });
   if (settle && !isArchived) actions.push({
     type: "item", id: "settle",
     label: settle.settled ? t("session_management.unsettle_session") : t("session_management.settle_session"),
@@ -636,9 +642,45 @@ type WorkspaceActionsMenuProps = {
   className: string;
 };
 
-function WorkspaceActionsMenu({ workspace, className }: WorkspaceActionsMenuProps) {
+/** Workspace actions shared by the "…" dropdown and the right-click menu. */
+function useWorkspaceMenuActions(workspace: WorkspaceInfo): MenuAction[] {
   const ctx = useSidebarContext();
   const platform = usePlatform();
+  const reference = formatWorkspaceCopyReference({
+    workspaceId: workspace.id,
+    label: workspaceLabel(workspace),
+    path: workspace.path,
+  });
+  const actions: MenuAction[] = [{
+    ...copyReferenceAction(reference),
+    dataAttributes: { "data-workspace-menu-copy-reference": true },
+  }, {
+    type: "item", id: "rename-workspace", label: t("workspace_list.edit_name"), icon: <Pencil className="size-4" />,
+    onSelect: () => ctx.onOpenRenameWorkspace(workspace.id),
+  }];
+  if (workspace.workspaceType === "local" && platform.capabilities.revealInFileManager) actions.push({
+    type: "item", id: "reveal-workspace",
+    label: isWindowsPlatform() ? t("workspace_list.reveal_explorer") : isMacPlatform() ? t("workspace_list.reveal_finder") : t("workspace_list.reveal_file_manager"),
+    icon: <FolderOpen className="size-4" />,
+    onSelect: () => ctx.onRevealWorkspace(workspace.id),
+  });
+  actions.push(
+    { type: "separator" },
+    {
+      type: "item", id: "new-group", label: t("session_management.new_group"), icon: <FolderPlus className="size-4" />,
+      onSelect: () => ctx.onOpenCreateGroupModal?.(workspace.id),
+    },
+    { type: "separator" },
+    {
+      type: "item", id: "remove-workspace", label: t("workspace_list.remove_workspace"), icon: <Trash2 className="size-4" />, variant: "destructive",
+      onSelect: () => ctx.onForgetWorkspace(workspace.id),
+    },
+  );
+  return actions;
+}
+
+function WorkspaceActionsMenu({ workspace, className }: WorkspaceActionsMenuProps) {
+  const actions = useWorkspaceMenuActions(workspace);
 
   return (
     <DropdownMenu>
@@ -658,32 +700,16 @@ function WorkspaceActionsMenu({ workspace, className }: WorkspaceActionsMenuProp
         }
       />
       <DropdownMenuContent align="end" side="bottom" sideOffset={4} className="w-56">
-        <DropdownMenuItem onClick={() => ctx.onOpenRenameWorkspace(workspace.id)}>
-          <Pencil className="size-4" />
-          {t("workspace_list.edit_name")}
-        </DropdownMenuItem>
-        {workspace.workspaceType === "local" && platform.capabilities.revealInFileManager ? (
-          <DropdownMenuItem onClick={() => ctx.onRevealWorkspace(workspace.id)}>
-            <FolderOpen className="size-4" />
-            {isWindowsPlatform() ? t("workspace_list.reveal_explorer") : isMacPlatform() ? t("workspace_list.reveal_finder") : t("workspace_list.reveal_file_manager")}
-          </DropdownMenuItem>
-        ) : null}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => ctx.onOpenCreateGroupModal?.(workspace.id)}>
-          <FolderPlus className="size-4" />
-          {t("session_management.new_group")}
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          variant="destructive"
-          onClick={() => ctx.onForgetWorkspace(workspace.id)}
-        >
-          <Trash2 className="size-4" />
-          {t("workspace_list.remove_workspace")}
-        </DropdownMenuItem>
+        <ActionMenuItems actions={actions} variant="dropdown" />
       </DropdownMenuContent>
     </DropdownMenu>
   );
+}
+
+/** Right-click menu on the workspace header: same actions as the "…" menu. */
+function WorkspaceContextMenu({ workspace, children }: { workspace: WorkspaceInfo; children: React.ReactElement }) {
+  const actions = useWorkspaceMenuActions(workspace);
+  return <ActionContextMenu actions={actions} render={children} contentClassName="w-56" />;
 }
 
 export type AppSidebarProps = {
@@ -1100,11 +1126,7 @@ export function AppSidebar(inputProps: AppSidebarProps) {
             {referenceLayout ? <SidebarGroup data-recent-conversations className="pt-6">
               <SidebarGroupContent><p className="mb-2 px-2 text-sm text-muted-foreground">Recientes</p>
                 <SidebarMenu>{props.workspaceSessionGroups.flatMap(group => getRootSessions(group.sessions).filter(session => !session.time?.archived).map(session => ({ session, group })))
-                  .sort((a, b) => (b.session.time?.updated ?? 0) - (a.session.time?.updated ?? 0)).slice(0, 12).map(({ session, group }) => <SidebarMenuItem key={`${group.workspace.id}:${session.id}`}>
-                    <SidebarMenuButton isActive={props.selectedWorkspaceId === group.workspace.id && props.selectedSessionId === session.id} onClick={() => props.onOpenSession(group.workspace.id, session.id)} title={session.title}>
-                      <span className="truncate">{getDisplaySessionTitle(session.title)}</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>)}
+                  .sort((a, b) => (b.session.time?.updated ?? 0) - (a.session.time?.updated ?? 0)).slice(0, 12).map(({ session, group }) => <RecentSessionRow key={`${group.workspace.id}:${session.id}`} group={group} session={session} />)}
                 </SidebarMenu>
               </SidebarGroupContent>
             </SidebarGroup> : null}
@@ -1781,7 +1803,8 @@ function WorkspaceSidebarGroup({
             onOpenChange={() => ctx.toggleWorkspaceExpanded(workspace.id)}
             className="group/collapsible"
           >
-            <div className="group/workspace-header relative max-md:hidden">
+            <WorkspaceContextMenu workspace={workspace}>
+            <div className="group/workspace-header relative max-md:hidden" data-sidebar-workspace-header={workspace.id}>
               <WorkspaceHeader
                 workspace={workspace}
                 statusLabel={statusLabel}
@@ -1826,6 +1849,7 @@ function WorkspaceSidebarGroup({
                 <ChevronRight className={cn("size-4 transition-transform duration-200 text-muted-foreground group-hover/expand-collapse-button:text-foreground", isExpanded && "rotate-90")} />
               </Button>
             </div>
+            </WorkspaceContextMenu>
 
             <CollapsibleContent className="pt-px">
               <SidebarMenuSub>
@@ -2748,5 +2772,41 @@ export function SessionMenuItem({
       {item}
       <RemoteTaskSidebarRows sessionId={session.id} sessionTitle={displayTitle} onOpen={(routeId) => ctx.onOpenSession(workspaceId, routeId)} />
     </>
+  );
+}
+
+/** One row of the reference layout's "Recientes" list, with the session right-click menu. */
+function RecentSessionRow({ group, session }: { group: WorkspaceSessionGroup; session: SessionListItem }) {
+  const ctx = useSidebarContext();
+  const displayTitle = getDisplaySessionTitle(session.title);
+  const pinnedIds = usePinnedSessionIds();
+  const settle = useSessionSettleState(
+    session,
+    ctx.sessionStatusById?.[session.id],
+    displayTitle,
+    ctx.settleWorkspaceIds?.has(group.workspace.id) ?? false,
+  );
+  return (
+    <SidebarMenuItem>
+      <SessionContextMenu
+        sessionId={session.id}
+        workspaceId={group.workspace.id}
+        sessionTitle={displayTitle}
+        workspaceTitle={workspaceLabel(group.workspace)}
+        isPinned={pinnedIds.has(session.id)}
+        isArchived={isSessionArchived(session)}
+        settle={settle}
+      >
+        <div className="relative min-w-0 flex-1">
+          <SidebarMenuButton
+            isActive={ctx.selectedWorkspaceId === group.workspace.id && ctx.selectedSessionId === session.id}
+            onClick={() => ctx.onOpenSession(group.workspace.id, session.id)}
+            title={displayTitle}
+          >
+            <span className="truncate">{displayTitle}</span>
+          </SidebarMenuButton>
+        </div>
+      </SessionContextMenu>
+    </SidebarMenuItem>
   );
 }
