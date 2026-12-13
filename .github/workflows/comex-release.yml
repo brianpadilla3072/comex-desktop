@@ -273,6 +273,12 @@ jobs:
           pattern: comex-release-*
           merge-multiple: true
           path: release-assets
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '11.4.0'
+      # comex-artifacts imports the desktop recovery module, which imports installed deps (zod).
+      - name: Install desktop dependencies for release verification
+        run: pnpm --filter @openwork/desktop... install --frozen-lockfile
       - name: Recheck complete release before publication
         run: node scripts/release/comex-artifacts.mjs release-assets "$RELEASE_VERSION" all verified-assets
       - name: Create or resume draft
