@@ -14,6 +14,30 @@ const requiredRoots = [{
   // Imported by Electron's feature-gated session adapter; ensure plain-node
   // ESM is included even when pnpm's workspace collector skips a symlink.
   name: "@openwork/remote-sessions",
+}, {
+  // Server runtime dependencies the workspace collector does not reach from
+  // the desktop package (doc export/import and JS parsing): without these the
+  // packaged server fails with ERR_MODULE_NOT_FOUND (e.g. turndown).
+  name: "turndown",
+  fromPackageJson: resolve(desktopRoot, "../server/package.json"),
+}, {
+  name: "pdfkit",
+  fromPackageJson: resolve(desktopRoot, "../server/package.json"),
+}, {
+  name: "marked",
+  fromPackageJson: resolve(desktopRoot, "../server/package.json"),
+}, {
+  name: "docx",
+  fromPackageJson: resolve(desktopRoot, "../server/package.json"),
+}, {
+  name: "@ai-sdk/provider",
+  fromPackageJson: resolve(desktopRoot, "../server/package.json"),
+}, {
+  name: "acorn",
+  fromPackageJson: resolve(desktopRoot, "../server/package.json"),
+}, {
+  name: "@sveltejs/acorn-typescript",
+  fromPackageJson: resolve(desktopRoot, "../server/package.json"),
 }];
 
 function packageRoot(name, fromPackageJson, resolveTarget = name) {
@@ -96,7 +120,7 @@ export function stageRuntimeNodeModules(outdir) {
   }
 
   for (const item of requiredRoots) {
-    stagePackage({ ...item, fromPackageJson: desktopPackageJson }, output, true);
+    stagePackage({ fromPackageJson: desktopPackageJson, ...item }, output, true);
   }
 
   return staged.sort();
