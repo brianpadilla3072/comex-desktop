@@ -4,6 +4,7 @@ import { FolderClosed } from "lucide-react";
 import { t } from "@/i18n";
 import type { ProjectSummary } from "@/app/lib/projects";
 import { SidebarGroup, SidebarGroupContent, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
+import { CopyReferenceContextMenu, formatWorkspaceCopyReference } from "../session/sidebar/copy-reference";
 
 /** What the sidebar needs from the Projects experience; absent while `projectsExperience` is off. */
 export type SidebarProjects = {
@@ -44,12 +45,14 @@ export function PinnedProjectsGroup({ projects, activeProjectId, onOpenProject }
       <p className="mb-1 px-2 text-sm text-muted-foreground">{t("projects_ui.pinned_group")}</p>
       <SidebarMenu>
         {projects.map(project => <SidebarMenuItem key={project.workspaceId}>
-          <SidebarMenuButton data-pinned-project={project.workspaceId} isActive={activeProjectId === project.workspaceId}
-            aria-current={activeProjectId === project.workspaceId ? "page" : undefined}
-            onClick={() => onOpenProject(project.workspaceId)} title={project.name}>
-            <FolderClosed className="size-4" aria-hidden />
-            <span className="truncate">{project.name}</span>
-          </SidebarMenuButton>
+          <CopyReferenceContextMenu text={formatWorkspaceCopyReference({ workspaceId: project.workspaceId, label: project.name })}>
+            <SidebarMenuButton data-pinned-project={project.workspaceId} isActive={activeProjectId === project.workspaceId}
+              aria-current={activeProjectId === project.workspaceId ? "page" : undefined}
+              onClick={() => onOpenProject(project.workspaceId)} title={project.name}>
+              <FolderClosed className="size-4" aria-hidden />
+              <span className="truncate">{project.name}</span>
+            </SidebarMenuButton>
+          </CopyReferenceContextMenu>
         </SidebarMenuItem>)}
       </SidebarMenu>
     </SidebarGroupContent>

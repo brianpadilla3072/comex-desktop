@@ -1,6 +1,8 @@
 // Embedded browser panel: tab state, BrowserView lifecycle, native context menus,
 // proxy configuration, and browser IPC registrations. Extracted from
 // main.mjs as a factory so the main process only owns window creation.
+import { createBrowserWebView } from "./browser-web-view.mjs";
+import { BROWSER_SESSION_PARTITION, persistentBrowserSession } from "./browser-session.mjs";
 import { constants as fsConstants } from "node:fs";
 import { access, lstat, realpath } from "node:fs/promises";
 import path from "node:path";
@@ -21,6 +23,7 @@ import {
 } from "@openwork/browser-tabs";
 import { runDetachedTask } from "./process-resilience.mjs";
 import { openExternalUrl } from "./open-external.mjs";
+import { appSessionRouteFromUrl } from "./app-session-link.mjs";
 import { BrowserTaskError, createBrowserTaskHost } from "@openwork/computer-use/browser-task";
 import { agentPermissionDenialMessage, decideAgentPermission, stricterAgentPermissionDecision } from "@openwork/types/den/agent-permissions-runtime";
 import { createWebMcpBroker } from "./webmcp-host.mjs";
@@ -28,7 +31,11 @@ import { createWebMcpFramePolicy } from "./webmcp-policy.mjs";
 import { parseFeatureEnvironment, resolveFeature } from "@openwork/features";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const BROWSER_SESSION_PARTITION = "persist:openwork-browser";
+/** Chrome-shaped UA matching the bundled Chromium: a stale hard-coded version (Chrome/131 on a
+ *  much newer Chromium) is exactly the mismatch Google's sign-in integrity check rejects with
+ *  «This browser or app may not be secure». Derive the major from process.versions.chrome. */
+const BROWSER_CHROME_MAJOR = Number.parseInt((process.versions.chrome ?? "").split(".")[0] ?? "", 10);
+const BROWSER_USER_AGENT = `Mozilla/5.0 (${process.platform === "darwin" ? "Macintosh; Intel Mac OS X 10_15_7" : process.platform === "win32" ? "Windows NT 10.0; Win64; x64" : "X11; Linux x86_64"}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${Number.isFinite(BROWSER_CHROME_MAJOR) && BROWSER_CHROME_MAJOR > 0 ? BROWSER_CHROME_MAJOR : 131}.0.0.0 Safari/537.36`;
 const BROWSER_DEFAULT_URL = "about:blank";
 // URL a user-initiated new tab (the "+" button / opening the browser panel)
 // lands on. The agent's programmatic path keeps BROWSER_DEFAULT_URL.
@@ -62,6 +69,21 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, che
     for (const frame of tab.view.webContents.mainFrame.framesInSubtree) {
       try { frame.send("openwork:browser:pointer-state", pointerState(tab)); } catch {}
     }
+  }
+  // The picker is per tab. A new document gets its state on dom-ready; no
+  // preference is stored in the page.
+  function sendElementSelectorState(tab) {
+    if (tab.view.webContents.isDestroyed()) return;
+    for (const frame of tab.view.webContents.mainFrame.framesInSubtree) {
+      try { frame.send("openwork:browser:element-selector-state", { active: tab.elementPickerActive === true }); } catch {}
+    }
+  }
+  // Agent input must never be swallowed by the person's pick overlay.
+  function deactivateElementPicker(tab) {
+    if (!tab.elementPickerActive) return;
+    tab.elementPickerActive = false;
+    sendElementSelectorState(tab);
+    sendToRenderer("openwork:browser:element-selector-exit", { sessionId: registry.ownerOf(tab.tabId) ?? null });
   }
   // The member's agent permission rules for websites, from their desktop
   // config. They apply to every page, frame and request the built-in browser
@@ -357,7 +379,11 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, che
   let webMcpFramePolicy = null;
   function ensureBrowserSession() {
     if (!browserSession) {
-      browserSession = session.fromPartition(BROWSER_SESSION_PARTITION);
+      browserSession = persistentBrowserSession(session);
+      // Compatibility override from the existing browser configuration. This
+      // does not make Electron a supported Google sign-in browser: providers
+      // may reject embedded login independently of the user-agent string.
+      browserSession.setUserAgent(BROWSER_USER_AGENT);
       // Capture the first response, before a view can load any document.
       webMcpFramePolicy = createWebMcpFramePolicy(browserSession);
       webMcpFramePolicy.install();
@@ -479,13 +505,15 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, che
     const result = await taskHost.request({ sessionId: ownerSessionId, operation: "open", args: { url, provider: requestedProvider } });
     if (!result.ok) throw new BrowserTaskError(result.code, result.error);
     // Electron supplies the exact target without a marker navigation or focus.
-    const targetId = getBrowserTab(result.tabId).view.webContents.getOrCreateDevToolsTargetId();
+    const openedTab = getBrowserTab(result.tabId);
+    const targetId = openedTab.view.webContents.getOrCreateDevToolsTargetId();
     return {
       provider: "builtin",
       browser_url: cdpBrowserUrl(),
       target_id: targetId,
       tab_id: result.tabId,
-      url: getBrowserTab(result.tabId).view.webContents.getURL(),
+      url: openedTab.appSessionHandoff ?? openedTab.view.webContents.getURL(),
+      handoff: openedTab.appSessionHandoff ? true : undefined,
       owner_session_id: registry.ownerOf(result.tabId),
       visible: registry.surfacingFor(result.tabId) === "foreground",
     };
@@ -504,6 +532,25 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, che
       await beforeLoad?.(tab);
       signal?.throwIfAborted();
       if (getBrowserTab(tab.tabId) !== tab || tab.view.webContents.isDestroyed() || registry.ownerOf(tab.tabId) !== ownerSessionId) throw new BrowserTaskError("tab_closed", "The browser tab closed or changed owner before navigation.");
+      // Browser-tool tabs are automation-protected. Hand app links off before
+      // loading them so the operation completes instead of being aborted by the
+      // navigation interceptor below.
+      if (appSessionRouteFromUrl(url, window()?.webContents.getURL() ?? "")) {
+        // Keep the target on the tab so the browser tool can return a terminal
+        // receipt instead of pointing at a blank page it cannot observe.
+        tab.appSessionHandoff = url;
+        if (typeof onDeepLink === "function") onDeepLink([url]);
+        const mainWindow = window();
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.show();
+          mainWindow.focus();
+        }
+        tab.deferBackground = false;
+        applySurfacing();
+        await tab.emulation;
+        signal?.throwIfAborted();
+        return tab;
+      }
       await tab.view.webContents.loadURL(url); signal?.throwIfAborted();
       tab.deferBackground = false;
       applySurfacing();
@@ -575,6 +622,7 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, che
       ownerSessionId: registry.ownerOf(tabId),
       loadError: tab.loadError,
       browserTask: tab.browserTask,
+      appSessionHandoff: tab.appSessionHandoff ?? null,
       agentViewport: tab.agentViewport
         ? { key: tab.agentViewport, width: tab.agentViewportSize.width, height: tab.agentViewportSize.height, scale: tab.viewportScale }
         : null,
@@ -729,6 +777,25 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, che
       if (params.isEditable) {
         edit("paste", "Paste", "canPaste");
         edit("selectAll", "Select All", "canSelectAll");
+      }
+      if (params.selectionText) {
+        separator();
+        add("add-selection-to-chat", "Agregar selección al chat", () => {
+          sendToRenderer("openwork:browser:add-to-chat", {
+            sessionId: registry.ownerOf(tab.tabId) ?? null,
+            url: contents.getURL(),
+            title: contents.getTitle(),
+            selectionText: params.selectionText,
+          });
+        });
+        add("comment-on-selection", "Comentar sobre la selección", () => {
+          sendToRenderer("openwork:browser:add-comment", {
+            sessionId: registry.ownerOf(tab.tabId) ?? null,
+            url: contents.getURL(),
+            title: contents.getTitle(),
+            selectionText: params.selectionText,
+          });
+        });
       }
     }
     if (!params.isEditable && !params.selectionText && !params.linkURL && params.mediaType !== "image") {
@@ -1023,6 +1090,9 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, che
         partition: BROWSER_SESSION_PARTITION,
       },
     });
+    // Match the existing session-level compatibility override; it does not
+    // guarantee acceptance by an authentication provider.
+    view.webContents.setUserAgent(BROWSER_USER_AGENT);
     const tab = {
       tabId, view, favicon: null, background: false, automationProtected,
       deferBackground,
@@ -1044,6 +1114,8 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, che
       finishSuspension: null,
       webMcpRevision: 0,
       documentGeneration: 0,
+      // Whether the person turned on the element picker for this tab.
+      elementPickerActive: false,
       /** @type {import("@openwork/browser-tabs").BrowserPanelTab["loadError"]} */
       loadError: null,
       /** What the page requested since it opened (origin and path), for checking it against new website rules. */
@@ -1073,6 +1145,7 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, che
       // Updates skipped while the renderer was gone may have left emulation
       // from the background or the agent on this foreground tab.
       else if (view.webContents.debugger.isAttached()) clearLeftoverEmulation(tab);
+      sendElementSelectorState(tab);
     };
     view.webContents.once("dom-ready", onDomReady);
     // A dead renderer leaves the contents alive (not destroyed) but without a
@@ -1130,6 +1203,28 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, che
       // data: loads are internal plumbing (CDP target-marker pages), not
       // user-visible navigations — don't surface the panel for them.
       if (target === "about:blank" || target.startsWith("data:")) return;
+      // A link to this desktop renderer is an app navigation, not a website. Hand it to the main
+      // window instead of loading a second, unauthenticated copy that would redirect to /welcome.
+      // This also applies to browser-tool tabs: an agent has no useful website to load here.
+      const appSessionRoute = appSessionRouteFromUrl(target, window()?.webContents.getURL() ?? "");
+      if (appSessionRoute) {
+        tab.appSessionHandoff = target;
+        if (typeof onDeepLink === "function") onDeepLink([target]);
+        const mainWindow = window();
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.show();
+          mainWindow.focus();
+        }
+        // Let the in-flight navigation settle before touching the view: loading
+        // about:blank inside did-start-navigation can crash the renderer.
+        setTimeout(() => {
+          try {
+            if (!view.webContents.isDestroyed()) runDetachedTask("clear completed app handoff", () => view.webContents.loadURL("about:blank"));
+            hideBrowserView();
+          } catch { /* tab already gone */ }
+        }, 200);
+        return;
+      }
       // Intercept openwork:// deep links (e.g. den-auth handoff grants) so
       // in-app browser auth works without the system protocol handler.
       if (target.startsWith("openwork://") || target.startsWith("openwork-dev://")) {
@@ -1437,6 +1532,7 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, che
    * than failing the agent's operation.
    */
   function lockAgentViewport(tab) {
+    deactivateElementPicker(tab);
     if (tab.agentViewport !== agentViewportKey) {
       tab.agentViewport = agentViewportKey;
       sendPointerState(tab);
@@ -2256,6 +2352,19 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, che
       resetViewportEmulation(tab.view);
       return tab.tabId;
     });
+    // Small live preview for the chat's browser activity card while its tab
+    // is not on screen. Main-frame only: page pixels never leave to a guest.
+    ipcMain.handle("openwork:browser:captureThumbnail", async (event, tabId) => {
+      if (event.sender !== window()?.webContents || event.senderFrame !== window()?.webContents.mainFrame) return null;
+      const tab = getBrowserTab(String(tabId ?? ""));
+      if (!tab) return null;
+      try {
+        const frame = await captureTabFrame(tab, 480, 300, "jpeg");
+        return `data:${frame.mimeType};base64,${frame.data}`;
+      } catch {
+        return null;
+      }
+    });
     ipcMain.handle("openwork:browser:reorderTabs", (_event, tabIds) => reorderBrowserTabs(tabIds));
     ipcMain.handle("openwork:browser:taskControl", (event, tabId, action) => {
       if (event.sender !== window()?.webContents || event.senderFrame !== window()?.webContents.mainFrame || !getBrowserTab(tabId) || registry.ownerOf(tabId) !== registry.visibleSessionId()) throw new Error("Select this conversation first.");
@@ -2273,6 +2382,88 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, che
     ipcMain.handle("openwork:browser:pointer-state", event => {
       const tab = [...browserTabs.values()].find(candidate => candidate.view.webContents === event.sender);
       return tab && event.senderFrame ? pointerState(tab) : { enabled: false, active: false };
+    });
+    ipcMain.handle("openwork:browser:element-selector-state", event => {
+      const tab = [...browserTabs.values()].find(candidate => candidate.view.webContents === event.sender);
+      return { active: !!(tab && tab.elementPickerActive) };
+    });
+    ipcMain.handle("openwork:browser:setElementSelector", (event, active) => {
+      if (!isMainRenderer(event)) return false;
+      const tab = getBrowserTab();
+      if (!tab) return false;
+      // Only the tab the person is looking at may keep a picker overlay.
+      for (const other of browserTabs.values()) {
+        if (other !== tab && other.elementPickerActive) {
+          other.elementPickerActive = false;
+          sendElementSelectorState(other);
+        }
+      }
+      tab.elementPickerActive = active === true;
+      sendElementSelectorState(tab);
+      return tab.elementPickerActive;
+    });
+    function pickedElementFromPage(event, payload) {
+      const tab = [...browserTabs.values()].find(candidate => candidate.view.webContents === event.sender);
+      if (!tab || !tab.elementPickerActive) return null;
+      if (!payload || typeof payload !== "object") return null;
+      const field = (value, max) => typeof value === "string" ? value.trim().slice(0, max) : "";
+      return {
+        sessionId: registry.ownerOf(tab.tabId) ?? null,
+        url: tab.view.webContents.getURL(),
+        title: tab.view.webContents.getTitle(),
+        tag: field(payload.tag, 40),
+        id: field(payload.id, 120),
+        className: field(payload.className, 200),
+        text: field(payload.text, 300),
+        selector: field(payload.selector, 600),
+        comment: field(payload.comment, 2000),
+      };
+    }
+    function captureRegionFromPage(payload) {
+      const capture = payload?.capture;
+      if (!capture || typeof capture !== "object" || capture.include !== true) return null;
+      const number = value => typeof value === "number" && Number.isFinite(value) ? value : null;
+      const x = number(capture.x), y = number(capture.y);
+      const width = number(capture.width), height = number(capture.height);
+      if (x === null || y === null || width === null || height === null) return null;
+      if (x < -1 || y < -1 || width <= 0 || height <= 0 || width > 8192 || height > 8192) return null;
+      const scrollX = number(capture.scrollX) ?? 0;
+      const scrollY = number(capture.scrollY) ?? 0;
+      return {
+        x: Math.max(0, Math.floor(x + scrollX)),
+        y: Math.max(0, Math.floor(y + scrollY)),
+        width: Math.ceil(width),
+        height: Math.ceil(height),
+      };
+    }
+    ipcMain.on("openwork:browser:element-picked", async (event, payload) => {
+      const picked = pickedElementFromPage(event, payload);
+      if (!picked) return;
+      const region = captureRegionFromPage(payload);
+      if (region) {
+        try {
+          // The isolated preload already hid its overlay; give Chromium one
+          // paint turn before reading the pixels.
+          await new Promise(resolve => setTimeout(resolve, 60));
+          const tab = [...browserTabs.values()].find(candidate => candidate.view.webContents === event.sender);
+          if (tab) {
+            const image = await tab.view.webContents.capturePage(region);
+            if (!image.isEmpty()) {
+              picked.screenshot = `data:image/png;base64,${image.toPNG().toString("base64")}`;
+            }
+          }
+        } catch {
+          // Best effort: the text chip must still reach the chat.
+        }
+      }
+      sendToRenderer("openwork:browser:element-picked", picked);
+    });
+    ipcMain.on("openwork:browser:element-selector-exit", (event) => {
+      const tab = [...browserTabs.values()].find(candidate => candidate.view.webContents === event.sender);
+      if (!tab) return;
+      tab.elementPickerActive = false;
+      sendElementSelectorState(tab);
+      sendToRenderer("openwork:browser:element-selector-exit", { sessionId: registry.ownerOf(tab.tabId) ?? null });
     });
     ipcMain.handle("openwork:browser:setProxy", (_event, proxy) => setBrowserProxy(proxy));
     // The app says when the member's rules may have changed. It can only make
@@ -2414,7 +2605,77 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, che
     });
   }
 
+  async function captureTabFrame(tab, maxWidth, maxHeight, format = "png") {
+    // Inactive tabs in the visible conversation can be detached from every host.
+    // Park them in the existing painting host before capture; otherwise Chromium
+    // returns the last tiny bitmap and cannot accept focused input.
+    if (!tab.background && ![window(), popOutWindow].some(host => host && !host.isDestroyed() && host.contentView.children.includes(tab.view))) enterBackgroundMode(tab);
+    await tab.emulation;
+    let timeout;
+    const image = await Promise.race([
+      tab.view.webContents.capturePage(),
+      new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error("browser_capture_timeout")), 2000); }),
+    ]).finally(() => clearTimeout(timeout));
+    const size = image.getSize();
+    if (size.width < 1 || size.height < 1) throw new Error("empty_frame");
+    const scale = Math.min(1, maxWidth / size.width, maxHeight / size.height);
+    const resized = scale < 1 ? image.resize({ width: Math.max(1, Math.round(size.width * scale)), height: Math.max(1, Math.round(size.height * scale)) }) : image;
+    const output = resized.getSize();
+    // Thumbnails for the chat card travel as JPEG: a fraction of the PNG size.
+    return format === "jpeg"
+      ? { mimeType: "image/jpeg", data: resized.toJPEG(72).toString("base64"), width: output.width, height: output.height }
+      : { mimeType: "image/png", data: resized.toPNG().toString("base64"), width: output.width, height: output.height };
+  }
+
+  const webView = createBrowserWebView({
+    open: (sessionId, url, options) => taskHost.request({ sessionId, operation: "open", args: { url, provider: "builtin" } }, options),
+    getTab: getBrowserTab,
+    tabsFor: (sessionId) => [...browserTabs.values()].filter(tab => registry.ownerOf(tab.tabId) === sessionId),
+    ownerOf: (id) => registry.ownerOf(id),
+    pause: (id) => taskHost.pause(id), resume: (id) => taskHost.resume(id),
+    paused: (id) => taskHost.stateFor(id).status === "paused",
+    describe: (tab) => ({ id: tab.tabId, url: tab.view.webContents.getURL(), title: tab.view.webContents.getTitle(),
+      control: taskHost.stateFor(tab.tabId).status === "paused" ? "person" : "agent",
+      canGoBack: tab.view.webContents.canGoBack(), canGoForward: tab.view.webContents.canGoForward() }),
+    capture: (tab) => captureTabFrame(tab, 1600, 1000),
+    interact: async (tab, request) => {
+      const contents = tab.view.webContents;
+      if (request.operation === "navigate") {
+        if (!request.url) throw new Error("missing_url");
+        await loadForPerson(tab.view, request.url);
+      } else if (request.operation === "back" && contents.canGoBack()) contents.goBack();
+      else if (request.operation === "forward" && contents.canGoForward()) contents.goForward();
+      else if (request.operation === "reload") contents.reload();
+      else if (request.operation === "input") {
+        const input = request.input;
+        if (!input) throw new Error("missing_input");
+        if (!tab.background && ![window(), popOutWindow].some(host => host && !host.isDestroyed() && host.contentView.children.includes(tab.view))) enterBackgroundMode(tab);
+        await tab.emulation;
+        const cdp = contents.debugger;
+        const attachedHere = !cdp.isAttached();
+        if (attachedHere) cdp.attach("1.3");
+        try {
+          await cdp.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
+          if (input.type === "text") await cdp.sendCommand("Input.insertText", { text: input.text });
+          else if (input.type === "key") {
+            const codes = { Enter: 13, Tab: 9, Backspace: 8, Delete: 46, Escape: 27, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35, PageUp: 33, PageDown: 34 };
+            for (const type of ["keyDown", "keyUp"]) await cdp.sendCommand("Input.dispatchKeyEvent", { type, key: input.key, code: input.key, windowsVirtualKeyCode: codes[input.key] });
+          } else {
+            const bounds = tab.view.getBounds();
+            const x = input.type === "click" ? Math.min(bounds.width - 1, Math.round(input.x * bounds.width)) : Math.round(bounds.width / 2);
+            const y = input.type === "click" ? Math.min(bounds.height - 1, Math.round(input.y * bounds.height)) : Math.round(bounds.height / 2);
+            if (input.type === "scroll") await cdp.sendCommand("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: 0, deltaY: input.deltaY });
+            else {
+              for (const type of ["mousePressed", "mouseReleased"]) await cdp.sendCommand("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+            }
+          }
+        } finally { if (attachedHere && cdp.isAttached()) cdp.detach(); }
+      }
+    },
+  });
+
   return {
+    webView: (request, options) => webView.request(request, options),
     adoptPopOutWindow,
     closeFocusedBrowserTab,
     registerWindowShortcuts,

@@ -2,8 +2,9 @@
 import { Activity, Blocks, Clock3, Download, FolderClosed, Home, Inbox, LayoutGrid, Palette, Search, type LucideIcon } from "lucide-react";
 import { t } from "@/i18n";
 import { ResultsInboxBadge, resultsInboxNavLabel } from "../../results-inbox/results-inbox-badge";
-import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
+import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar";
 import { Button } from "@/components/ui/button";
+import { TooltipProvider } from "@/components/ui/tooltip";
 
 export function CompactSidebarNav({ onNewTask, newTaskDisabled, onSearch, onDashboard, dashboardLabel = "Resultados", dashboardActive,
   onAutomations, automationsActive, automationsNeedAttention, onCommandCenter, commandCenterActive, onResultsInbox, resultsInboxActive, resultsInboxUnread, onExtensions, extensionsActive, onInstallSkillsTools, referenceLabels = false, onProjects, onProjectsPage, projectsPageActive, onDesign, designActive }: {
@@ -44,10 +45,14 @@ export function CompactSidebarNav({ onNewTask, newTaskDisabled, onSearch, onDash
     ...commandCenter, ...inbox, ...install,
     { label: referenceLabels ? "Complementos" : "Biblioteca", icon: LayoutGrid, action: onExtensions, active: extensionsActive },
   ];
-  return <nav aria-label="Navegación compacta" data-compact-sidebar className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto py-3 [scrollbar-width:none]">
+  const { isMobile } = useSidebar();
+  // The compact rail is a permanent icon column beside the main sidebar: its tooltips must show
+  // regardless of the main sidebar's collapsed state (SidebarMenuButton hides them otherwise),
+  // and only after a deliberate 2 s hover, so sweeping down the rail stays quiet.
+  return <TooltipProvider delay={2000}><nav aria-label="Navegación compacta" data-compact-sidebar className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto py-3 [scrollbar-width:none]">
     <SidebarMenu className="w-auto gap-2">
       {entries.map(entry => <SidebarMenuItem key={entry.label}>
-        <SidebarMenuButton render={<Button variant="ghost" disabled={entry.disabled} />} aria-label={entry.label} tooltip={entry.label} isActive={entry.active} disabled={entry.disabled}
+        <SidebarMenuButton render={<Button variant="ghost" disabled={entry.disabled} />} aria-label={entry.label} tooltip={{ children: entry.label, hidden: isMobile }} isActive={entry.active} disabled={entry.disabled}
           onClick={entry.action} className="relative mx-auto size-9! justify-center rounded-lg p-2! text-muted-foreground data-active:text-foreground">
           <entry.icon className="size-4" strokeWidth={1.5} />
           {entry.attention ? <span aria-label="Necesita atención" className="absolute top-1 right-1 size-1.5 rounded-full bg-amber-9" /> : null}
@@ -55,5 +60,5 @@ export function CompactSidebarNav({ onNewTask, newTaskDisabled, onSearch, onDash
         </SidebarMenuButton>
       </SidebarMenuItem>)}
     </SidebarMenu>
-  </nav>;
+  </nav></TooltipProvider>;
 }

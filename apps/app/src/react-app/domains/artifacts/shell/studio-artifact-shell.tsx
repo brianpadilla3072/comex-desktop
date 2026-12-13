@@ -2,14 +2,13 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 
+import type { ArtifactMetadata } from "../types";
 import type { OpenworkServerClient } from "@/app/lib/openwork-server";
 import { PreviewError, PreviewLoading } from "../../session/artifacts/preview";
 import { useArtifactUiStore } from "../state/artifact-store";
 import { ArtifactBody } from "./artifact-body";
 import { ArtifactContextBar } from "./artifact-context-bar";
-import { ArtifactDock } from "./artifact-dock";
 import { ArtifactHeader } from "./artifact-header";
-import { ArtifactStatusStrip } from "./artifact-status-strip";
 
 interface StudioArtifactShellProps {
   client: OpenworkServerClient | null;
@@ -40,16 +39,71 @@ export function StudioArtifactShell({ client, appId, artifactId, workspaceId, on
   });
 
   const artifact = query.data;
-  const exportContent = React.useCallback(() => {
-    if (!artifact) return;
-    const blob = new Blob([artifact.content], { type: "text/markdown;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${artifact.meta.id}.md`;
-    link.click();
-    URL.revokeObjectURL(url);
-  }, [artifact]);
+  const [saveError, setSaveError] = React.useState("");
+  const saveTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  React.useEffect(() => () => {
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+  }, []);
+
+  const persist = React.useCallback(async (patch: { title?: string; content?: string }) => {
+    if (!client || !artifact) return;
+    try {
+      setSaveError("");
+      await client.saveArtifactVersion(appId, artifactId, {
+        type: artifact.meta.type,
+        title: patch.title ?? artifact.meta.title,
+        content: patch.content ?? artifact.content,
+        status: artifact.meta.status,
+      }, workspaceId);
+      await query.refetch();
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "No se pudo guardar el cambio.");
+      await query.refetch();
+    }
+  }, [artifact, appId, artifactId, client, query, workspaceId]);
+
+  const saveArtifact = React.useCallback((patch: { title?: string; content?: string }) => {
+    // Editing cells fires one change per keystroke: coalesce them into one version.
+    if (patch.content !== undefined) {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = setTimeout(() => {
+        saveTimerRef.current = null;
+        void persist(patch);
+      }, 900);
+      return;
+    }
+    void persist(patch);
+  }, [persist]);
+
+  const persistMetadata = React.useCallback(async (patch: Partial<ArtifactMetadata>) => {
+    if (!client || !artifact) return;
+    try {
+      setSaveError("");
+      await client.saveArtifactMetadata(appId, artifactId, { ...artifact.meta.metadata, ...patch }, workspaceId);
+      await query.refetch();
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "No se pudo guardar el estado del visor.");
+      await query.refetch();
+    }
+  }, [artifact, appId, artifactId, client, query, workspaceId]);
+
+  const exportArtifact = React.useCallback(async (format: "md" | "mdx" | "html" | "docx" | "pdf") => {
+    if (!client) return;
+    try {
+      setSaveError("");
+      const result = await client.exportArtifact(appId, artifactId, format, workspaceId);
+      const blob = new Blob([result.data], { type: result.contentType ?? "application/octet-stream" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = result.filename ?? `${artifactId}.${format}`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "No se pudo exportar el artefacto.");
+    }
+  }, [appId, artifactId, client, workspaceId]);
 
   const askChange = React.useCallback((text?: string) => {
     const prompt = `Pide un cambio en el artefacto "${artifact?.meta.title ?? artifactId}".${text ? `\n\nTexto seleccionado: "${text}"` : ""}\n\nCambio solicitado: `;
@@ -71,25 +125,26 @@ export function StudioArtifactShell({ client, appId, artifactId, workspaceId, on
       <ArtifactHeader
         meta={artifact.meta}
         focusMode={focusMode}
-        onToggleFocus={() => setFocusMode(!focusMode)}
-        onExport={exportContent}
-        onClose={onClose}
-      />
-      <ArtifactStatusStrip meta={artifact.meta} />
-      <div className="min-h-0 flex-1 overflow-auto" data-testid="artifact-body">
-        <ArtifactBody artifact={artifact} client={client} appId={appId} workspaceId={workspaceId} />
-      </div>
-      <ArtifactContextBar selectedText={selectedText} onAskChange={text => askChange(text)} />
-      <ArtifactDock
         canRevert={artifact.meta.versions.length > 1}
+        applicationId={appId}
+        client={client}
+        workspaceId={workspaceId}
+        onToggleFocus={() => setFocusMode(!focusMode)}
         onCopy={() => void navigator.clipboard?.writeText(artifact.content)}
-        onExport={exportContent}
+        exportFormats={artifact.meta.type === "doc" ? ["md", "html", "docx", "pdf"] : ["md"]}
+        onExport={exportArtifact}
         onRequestChange={() => askChange()}
         onRevert={() => {
           const previous = artifact.meta.versions.at(-2);
           if (previous && client) void client.revertArtifact(appId, artifactId, previous.id, workspaceId).then(() => query.refetch());
         }}
+        onClose={onClose}
       />
+      {saveError ? <div role="alert" className="border-b bg-muted px-4 py-2 text-xs text-destructive">{saveError}</div> : null}
+      <div className="min-h-0 flex-1 overflow-auto" data-testid="artifact-body">
+        <ArtifactBody artifact={artifact} client={client} appId={appId} workspaceId={workspaceId} onSave={saveArtifact} onMetadataChange={persistMetadata} />
+      </div>
+      <ArtifactContextBar selectedText={selectedText} onAskChange={text => askChange(text)} />
     </div>
   );
 }

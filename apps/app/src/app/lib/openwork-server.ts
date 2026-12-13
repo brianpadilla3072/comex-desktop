@@ -1,3 +1,4 @@
+import { browserWebReplySchema, type BrowserWebRequest } from "@openwork/types/browser-web-view";
 import type { MemoryScope, MemorySnapshot } from "@openwork/types/scoped-memory";
 import type { TaskState, GoalInput } from "@openwork/types/task-continuity";
 import type { PermissionProfileInput, PermissionModesSnapshot } from "@openwork/types/permission-modes";
@@ -29,7 +30,7 @@ import type { DenResourceSnapshot } from "./den-types";
 import type { CloudImportedMarketplace, CloudImportedPlugin, CloudImportedProvider } from "../cloud/import-state";
 import { desktopFreeAccessStatusSchema } from "./inference-access";
 import { claudeImportItemsSchema, claudeImportResultsSchema } from "./claude-import";
-import type { ArtifactBase, ArtifactRecord, ArtifactSourceRef, ArtifactStatus, ArtifactType } from "../../react-app/domains/artifacts/types";
+import type { ArtifactBase, ArtifactMetadata, ArtifactRecord, ArtifactSourceRef, ArtifactStatus, ArtifactType } from "../../react-app/domains/artifacts/types";
 
 const desktopFreePreferencesSchema = z.object({ enabled: z.boolean(), available: z.boolean(), canEnable: z.boolean(), refresh: z.enum(["reloaded", "deferred"]).optional() });
 export type DesktopFreePreferences = z.infer<typeof desktopFreePreferencesSchema>;
@@ -267,6 +268,39 @@ export interface SpecialistOutput {
   workspaceId: string; workspaceName: string;
 }
 export interface SpecialistOutputAudit { total: number; valid: number; invalid: Array<{ sourceId: string; chunk: number; reason: string }>; note?: string }
+
+/** Recurso que se puede guardar en `proyecto/recursos/` de un workspace de la app. */
+export type WorkspaceResourceInput =
+  | { kind: "file"; path: string; name?: string; content?: string }
+  | { kind: "url"; url: string; title?: string }
+  | { kind: "credential"; origin: string; alias: string; secret?: string }
+  | { kind: "source" | "dataset" | "output" | "artifact"; id: string };
+
+export interface SavedResource {
+  id: string;
+  kind: "file" | "url" | "credential" | "source" | "dataset" | "output" | "artifact";
+  title: string;
+  savedAt: number;
+  path?: string;
+  url?: string;
+  origin?: string;
+  alias?: string;
+  sourceId?: string;
+  secretRef?: string;
+  sha256?: string;
+  workspaceId?: string;
+  workspaceName?: string;
+}
+
+export interface SaveWorkspaceResourceResult {
+  resource: SavedResource;
+  created: boolean;
+  workspacePath: string;
+  note: string;
+  workspaceId: string;
+  workspaceName: string;
+}
+
 export interface SpecialistProposal {
   id: string; kind: "skill" | "agent" | "context" | "task" | "plan"; name: string; description: string; content: string; reason: string; createdAt: number;
 }
@@ -1308,6 +1342,7 @@ const STORAGE_PAIRED_TOKEN = "openwork.server.pairedToken";
 const LEGACY_STORAGE_REMOTE_ACCESS = "openwork.server.remoteAccessEnabled";
 
 type OpenworkBootstrap = {
+  desktopWeb?: { version: 1 };
   token?: string;
 };
 
@@ -1473,7 +1508,9 @@ export function hydrateOpenworkServerSettingsFromEnv() {
   if (typeof window === "undefined") return;
   if (isOpenworkGatewayRuntime()) return;
 
-  const envUrl = typeof import.meta.env?.VITE_OPENWORK_URL === "string"
+  const envUrl = window.__OPENWORK_BOOTSTRAP__?.desktopWeb?.version === 1 && !isDesktopRuntime()
+    ? window.location.origin
+    : typeof import.meta.env?.VITE_OPENWORK_URL === "string"
     ? import.meta.env.VITE_OPENWORK_URL.trim()
     : "";
   const envPort = typeof import.meta.env?.VITE_OPENWORK_PORT === "string"
@@ -2803,6 +2840,8 @@ export function createOpenworkServerClient(options: { baseUrl: string; token?: s
     putSpecialistPanel: (id: string, name: string, spec: unknown) => requestJson<{ name: string; spec: SpecialistPanelSpec; created: boolean }>(baseUrl, `/specialist-applications/${encodeURIComponent(id)}/panels/${encodeURIComponent(name)}`, { token, hostToken, method: "PUT", body: spec, timeoutMs: 60_000 }),
     deleteSpecialistPanel: (id: string, name: string) => requestJson<{ deleted: string }>(baseUrl, `/specialist-applications/${encodeURIComponent(id)}/panels/${encodeURIComponent(name)}`, { token, hostToken, method: "DELETE", timeoutMs: 60_000 }),
     resolveSpecialistPanel: (id: string, name: string, workspaceId?: string) => requestJson<{ spec: SpecialistPanelSpec; resolutions: SpecialistPanelResolution[] }>(baseUrl, `/specialist-applications/${encodeURIComponent(id)}/panels/${encodeURIComponent(name)}/resolve${workspaceId ? `?workspace=${encodeURIComponent(workspaceId)}` : ""}`, { token, hostToken }),
+    getSpecialistWorkspaceResources: (id: string, workspaceId?: string) => requestJson<{ resources: SavedResource[] }>(baseUrl, `/specialist-applications/${encodeURIComponent(id)}/workspace-resources${workspaceId ? `?workspace=${encodeURIComponent(workspaceId)}` : ""}`, { token, hostToken }),
+    saveSpecialistWorkspaceResource: (id: string, resource: WorkspaceResourceInput, workspaceId?: string) => requestJson<SaveWorkspaceResourceResult>(baseUrl, `/specialist-applications/${encodeURIComponent(id)}/workspace-resources`, { token, hostToken, method: "POST", body: { resource, ...(workspaceId ? { workspaceId } : {}) } }),
     getSpecialistOutputs: (id: string, workspaceId?: string) => requestJson<{ outputs: SpecialistOutput[] }>(baseUrl, `/specialist-applications/${encodeURIComponent(id)}/outputs${workspaceId ? `?workspace=${encodeURIComponent(workspaceId)}` : ""}`, { token, hostToken }),
     getSpecialistOutput: (id: string, outputId: string, workspaceId?: string) => requestJson<{ output: SpecialistOutput; content: string; truncated: boolean }>(baseUrl, `/specialist-applications/${encodeURIComponent(id)}/outputs/${encodeURIComponent(outputId)}${workspaceId ? `?workspace=${encodeURIComponent(workspaceId)}` : ""}`, { token, hostToken }),
     getSpecialistOutputAudit: (id: string, outputId: string, workspaceId?: string) => requestJson<{ audit: SpecialistOutputAudit }>(baseUrl, `/specialist-applications/${encodeURIComponent(id)}/outputs/${encodeURIComponent(outputId)}/audit${workspaceId ? `?workspace=${encodeURIComponent(workspaceId)}` : ""}`, { token, hostToken }),
@@ -2812,6 +2851,8 @@ export function createOpenworkServerClient(options: { baseUrl: string; token?: s
     createArtifactFromOutput: (id: string, outputId: string, workspaceId?: string) => requestJson<{ meta: ArtifactBase; created: boolean }>(baseUrl, `/specialist-applications/${encodeURIComponent(id)}/artifacts/from-output/${encodeURIComponent(outputId)}${workspaceId ? `?workspace=${encodeURIComponent(workspaceId)}` : ""}`, { token, hostToken, method: "POST", body: {}, timeoutMs: 60_000 }),
     createArtifact: (id: string, body: { type: ArtifactType; title: string; content: string; status?: ArtifactStatus; sources?: ArtifactSourceRef[]; label?: string }, workspaceId?: string) => requestJson<{ meta: ArtifactBase; created: boolean }>(baseUrl, `/specialist-applications/${encodeURIComponent(id)}/artifacts${workspaceId ? `?workspace=${encodeURIComponent(workspaceId)}` : ""}`, { token, hostToken, method: "POST", body, timeoutMs: 60_000 }),
     saveArtifactVersion: (id: string, artifactId: string, body: { type: ArtifactType; title: string; content: string; status?: ArtifactStatus; label?: string }, workspaceId?: string) => requestJson<{ meta: ArtifactBase; created: boolean }>(baseUrl, `/specialist-applications/${encodeURIComponent(id)}/artifacts/${encodeURIComponent(artifactId)}${workspaceId ? `?workspace=${encodeURIComponent(workspaceId)}` : ""}`, { token, hostToken, method: "PUT", body, timeoutMs: 60_000 }),
+    saveArtifactMetadata: (id: string, artifactId: string, metadata: ArtifactMetadata, workspaceId?: string) => requestJson<{ meta: ArtifactBase }>(baseUrl, `/specialist-applications/${encodeURIComponent(id)}/artifacts/${encodeURIComponent(artifactId)}/metadata${workspaceId ? `?workspace=${encodeURIComponent(workspaceId)}` : ""}`, { token, hostToken, method: "PATCH", body: { metadata }, timeoutMs: 60_000 }),
+    exportArtifact: (id: string, artifactId: string, format: "md" | "mdx" | "html" | "docx" | "pdf", workspaceId?: string) => requestBinary(baseUrl, `/specialist-applications/${encodeURIComponent(id)}/artifacts/${encodeURIComponent(artifactId)}/export?format=${encodeURIComponent(format)}${workspaceId ? `&workspace=${encodeURIComponent(workspaceId)}` : ""}`, { token, hostToken, timeoutMs: 60_000 }),
     revertArtifact: (id: string, artifactId: string, versionId: string, workspaceId?: string) => requestJson<{ meta: ArtifactBase }>(baseUrl, `/specialist-applications/${encodeURIComponent(id)}/artifacts/${encodeURIComponent(artifactId)}/revert${workspaceId ? `?workspace=${encodeURIComponent(workspaceId)}` : ""}`, { token, hostToken, method: "POST", body: { versionId }, timeoutMs: 60_000 }),
     resolveArtifact: (id: string, artifactId: string, workspaceId?: string) => requestJson<{ spec: SpecialistPanelSpec; resolution: SpecialistPanelResolution }>(baseUrl, `/specialist-applications/${encodeURIComponent(id)}/artifacts/${encodeURIComponent(artifactId)}/resolve${workspaceId ? `?workspace=${encodeURIComponent(workspaceId)}` : ""}`, { token, hostToken }),
     getComexCheckpoint: (workspaceId: string, sessionId: string) => requestJson<ComexCheckpointState>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/continuity/${encodeURIComponent(sessionId)}`, { token, hostToken }),
@@ -3010,11 +3051,20 @@ export function createOpenworkServerClient(options: { baseUrl: string; token?: s
         { token, hostToken, timeoutMs: timeouts.config, desktopTransport: options?.desktopTransport },
       ),
 
+    browserWebView: async (workspaceId: string, body: BrowserWebRequest, signal?: AbortSignal) => browserWebReplySchema.parse(await requestJson<unknown>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/browser/view`, { token, hostToken, method: "POST", body, signal, timeoutMs: 20000 })),
+
     // Pairing other devices (docs/features/remote-device-pairing). Redeeming needs no token: the
-    // one-time code is the credential.
-    getPairingStatus: () => requestJson<{ enabled: boolean }>(baseUrl, "/pairing/status", { timeoutMs: timeouts.config }),
+    // one-time code or configured reusable code is the credential.
+    getPairingStatus: () => requestJson<{
+      enabled: boolean;
+      remoteCodeEnabled: boolean;
+      remoteCodeConfigured: boolean;
+      remoteCodeSource: "stored" | "development" | "none";
+    }>(baseUrl, "/pairing/status", { timeoutMs: timeouts.config }),
     createPairingCode: () => requestJson<{ code: string; expiresAt: number }>(baseUrl, "/pairing/codes", { method: "POST", token, hostToken, timeoutMs: timeouts.config }),
     cancelPairingCode: () => requestJson<{ ok: true }>(baseUrl, "/pairing/codes", { method: "DELETE", token, hostToken, timeoutMs: timeouts.config }),
+    createRemotePairingCode: (code?: string) => requestJson<{ code: string; createdAt: number }>(baseUrl, "/pairing/remote-code", { method: "POST", body: code === undefined ? {} : { code }, token, hostToken, timeoutMs: timeouts.config }),
+    deleteRemotePairingCode: () => requestJson<{ ok: true }>(baseUrl, "/pairing/remote-code", { method: "DELETE", token, hostToken, timeoutMs: timeouts.config }),
     redeemPairingCode: (code: string, deviceName: string) => requestJson<{ id: string; token: string; scope: "owner"; deviceName: string }>(baseUrl, "/pairing/redeem", { method: "POST", body: { code, deviceName }, timeoutMs: timeouts.config }),
     listPairedDevices: () => requestJson<{ items: Array<{ id: string; name: string; createdAt: number }> }>(baseUrl, "/pairing/devices", { token, hostToken, timeoutMs: timeouts.config }),
     revokePairedDevice: (id: string) => requestJson<{ ok: true }>(baseUrl, `/pairing/devices/${encodeURIComponent(id)}`, { method: "DELETE", token, hostToken, timeoutMs: timeouts.config }),

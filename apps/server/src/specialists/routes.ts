@@ -28,8 +28,10 @@ import { deleteDataset, listDatasets, listSnapshotDates, readLatestSnapshot, reg
 import { refreshDatasetThroughResearch } from "./datasets-refresh.js";
 import { deletePanel, listPanels, panelBodySchema, readPanelSpec, resolvePanel, resolvePanelSpec, writePanel } from "./panels.js";
 import { auditOutputCitations, deleteOutput, listOutputs, outputKindSchema, readOutput, writeOutput } from "./outputs.js";
-import { artifactMetaSchema, artifactTypeSchema, createArtifactFromOutput, listArtifacts, readArtifact, revertArtifact, writeArtifact } from "./artifacts.js";
+import { artifactMetaSchema, artifactTypeSchema, createArtifactFromOutput, deleteArtifact, listArtifacts, mutateArtifactMetadata, readArtifact, readArtifactFull, revertArtifact, writeArtifact } from "./artifacts.js";
+import { exportDoc, safeDocFileName } from "./doc-export.js";
 import { ensureChunks, listSources, readCitation, registerLocalSource } from "./sources.js";
+import { listWorkspaceResources, saveWorkspaceResource, workspaceResourceInputSchema } from "./workspace-resources.js";
 import { currentSpecialistScheduler } from "./scheduler.js";
 import { readIsolation } from "./isolation/service.js";
 import type { ServerConfig } from "../types.js";
@@ -715,6 +717,51 @@ export function registerSpecialistRoutes(options: {
     }
     throw new ApiError(404, "artifact_not_found", "Ese artefacto no existe.");
   });
+  addRoute(routes, "PATCH", "/specialist-applications/:id/artifacts/:artifactId/metadata", "host", async ctx => {
+    requireArtifacts(true);
+    const body = await readJsonBody(ctx.request);
+    const parsed = z.object({ metadata: artifactMetaSchema.shape.metadata }).safeParse(body);
+    if (!parsed.success) throw new ApiError(422, "invalid_artifact", "Los metadatos del artefacto no son válidos.");
+    for (const target of await datasetWorkspaces(ctx.params.id, ctx.url.searchParams.get("workspace"))) {
+      const found = (await listArtifacts(target.workspacePath)).find(entry => entry.id === ctx.params.artifactId);
+      if (!found) continue;
+      const meta = await mutateArtifactMetadata(target.workspacePath, found.id, () => parsed.data.metadata);
+      return jsonResponse({ meta, workspaceId: target.workspaceId });
+    }
+    throw new ApiError(404, "artifact_not_found", "Ese artefacto no existe.");
+  });
+  addRoute(routes, "GET", "/specialist-applications/:id/artifacts/:artifactId/export", "client", async ctx => {
+    requireArtifacts();
+    const format = ctx.url.searchParams.get("format");
+    if (format !== "md" && format !== "mdx" && format !== "html" && format !== "docx" && format !== "pdf") {
+      throw new ApiError(422, "invalid_artifact_export", "Elegí md, mdx, html, docx o pdf.");
+    }
+    for (const target of await datasetWorkspaces(ctx.params.id, ctx.url.searchParams.get("workspace"))) {
+      const found = (await listArtifacts(target.workspacePath)).find(entry => entry.id === ctx.params.artifactId);
+      if (!found) continue;
+      if (found.type !== "doc") throw new ApiError(422, "not_a_doc", "Esta exportación es solo para documentos.");
+      const artifact = await readArtifactFull(target.workspacePath, found.id);
+      const exported = await exportDoc(target.workspacePath, artifact.meta.title, artifact.content, format);
+      return new Response(new Uint8Array(exported.bytes), {
+        headers: {
+          "Content-Type": exported.mime,
+          "Content-Disposition": `attachment; filename="${safeDocFileName(artifact.meta.title, exported.extension)}"`,
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+    throw new ApiError(404, "artifact_not_found", "Ese artefacto no existe.");
+  });
+  addRoute(routes, "DELETE", "/specialist-applications/:id/artifacts/:artifactId", "host", async ctx => {
+    requireArtifacts(true);
+    for (const target of await datasetWorkspaces(ctx.params.id, ctx.url.searchParams.get("workspace"))) {
+      const found = (await listArtifacts(target.workspacePath)).find(entry => entry.id === ctx.params.artifactId);
+      if (!found) continue;
+      await deleteArtifact(target.workspacePath, found.id);
+      return jsonResponse({ deleted: found.id });
+    }
+    throw new ApiError(404, "artifact_not_found", "Ese artefacto no existe.");
+  });
   addRoute(routes, "GET", "/specialist-applications/:id/artifacts/:artifactId/resolve", "client", async ctx => {
     requireArtifacts();
     for (const target of await datasetWorkspaces(ctx.params.id, ctx.url.searchParams.get("workspace"))) {
@@ -757,5 +804,29 @@ export function registerSpecialistRoutes(options: {
       return jsonResponse({ meta, workspaceId: target.workspaceId });
     }
     throw new ApiError(404, "artifact_not_found", "Ese artefacto no existe.");
+  });
+
+  // "Guardar en workspace" en el front: la MISMA implementación que usa la tool del agente.
+  addRoute(routes, "GET", "/specialist-applications/:id/workspace-resources", "client", async ctx => {
+    requireFeature();
+    const targets = await datasetWorkspaces(ctx.params.id, ctx.url.searchParams.get("workspace"));
+    const listings = await Promise.all(targets.map(async target => ({
+      ...target, resources: await listWorkspaceResources(target.workspacePath),
+    })));
+    return jsonResponse({
+      resources: listings.flatMap(listing => listing.resources.map(resource => ({ ...resource, workspaceId: listing.workspaceId, workspaceName: listing.workspaceName }))),
+    });
+  });
+  addRoute(routes, "POST", "/specialist-applications/:id/workspace-resources", "host", async ctx => {
+    requireFeature(true);
+    const body = await readJsonBody(ctx.request);
+    const requested = typeof body.workspaceId === "string" ? body.workspaceId : null;
+    const targets = await datasetWorkspaces(ctx.params.id, requested);
+    const target = targets[0];
+    if (!target) throw new ApiError(409, "no_workspace", "La aplicación no tiene ningún proyecto disponible para guardar el recurso.");
+    const parsed = workspaceResourceInputSchema.safeParse(body.resource);
+    if (!parsed.success) throw new ApiError(422, "invalid_resource", "Revisa el tipo de recurso y sus campos; no se guardó nada.");
+    const result = await saveWorkspaceResource(config, target.workspacePath, parsed.data);
+    return jsonResponse({ ...result, workspaceId: target.workspaceId, workspaceName: workspaceName(target) }, result.created ? 201 : 200);
   });
 }

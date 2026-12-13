@@ -300,6 +300,14 @@ test("paso 1 — todas las flags: el título lista las seis secciones y el home 
   await renderAt();
   const trigger = document.querySelector('[aria-label="Cambiar aplicación especialista"]');
   if (!trigger) throw new Error("Missing switcher");
+  // Regression: the shadcn Button base carries shrink-0; with a long app name the trigger must be
+  // allowed to shrink (and the name span truncate) instead of sliding under the search/bell actions.
+  const triggerClasses = (trigger.getAttribute("class") ?? "").split(/\s+/);
+  expect(triggerClasses).toContain("shrink");
+  expect(triggerClasses).not.toContain("shrink-0");
+  const nameSpan = trigger.querySelector("span");
+  expect(nameSpan?.getAttribute("class") ?? "").toContain("min-w-0");
+  expect(nameSpan?.getAttribute("class") ?? "").toContain("truncate");
   await act(async () => { trigger.click(); });
   await flush();
   const item = [...document.querySelectorAll('button, [role="menuitem"]')].find(el => (el.textContent ?? "").includes("Contexto, agentes y skills"));

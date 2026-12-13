@@ -444,6 +444,7 @@ type SerializedComposerSessionReferenceNode = Spread<
     workspaceId: string;
     sessionId: string;
     sessionTitle: string;
+    messageId?: string;
     type: "composer-session-reference";
     version: 1;
   },
@@ -477,6 +478,7 @@ class ComposerSessionReferenceNode extends TextNode {
       workspaceId: serializedNode.workspaceId,
       sessionId: serializedNode.sessionId,
       title: serializedNode.sessionTitle,
+      ...(serializedNode.messageId ? { messageId: serializedNode.messageId } : {}),
     });
   }
 
@@ -491,6 +493,7 @@ class ComposerSessionReferenceNode extends TextNode {
       workspaceId: this.__reference.workspaceId,
       sessionId: this.__reference.sessionId,
       sessionTitle: this.__reference.title,
+      ...(this.__reference.messageId ? { messageId: this.__reference.messageId } : {}),
       type: "composer-session-reference",
       version: 1,
     };
@@ -507,7 +510,7 @@ class ComposerSessionReferenceNode extends TextNode {
   override updateDOM(prevNode: ComposerSessionReferenceNode, dom: HTMLElement) {
     const prev = prevNode.__reference;
     const next = this.__reference;
-    if (prev.workspaceId !== next.workspaceId || prev.sessionId !== next.sessionId || prev.title !== next.title) {
+    if (prev.workspaceId !== next.workspaceId || prev.sessionId !== next.sessionId || prev.title !== next.title || prev.messageId !== next.messageId) {
       renderSessionReferenceDom(dom, next);
     }
     return false;

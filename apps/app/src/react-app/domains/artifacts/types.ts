@@ -25,6 +25,17 @@ export type ArtifactAudit = {
   note?: string;
 };
 
+export type DocComment = {
+  id: string;
+  quote: string;
+  blockId?: string;
+  text: string;
+  author: "agent" | "user";
+  resolved: boolean;
+  createdAt: number;
+  updatedAt: number;
+};
+
 export type ArtifactMetadata = {
   workspaceId: string;
   workspaceName?: string;
@@ -34,6 +45,19 @@ export type ArtifactMetadata = {
   focus?: string;
   format?: "report" | "dashboard" | "compact" | "table" | "deck" | "canvas";
   theme?: string;
+  /** State of the native MD/MDX viewer, written by specialist_doc_view. */
+  viewer?: {
+    format?: "md" | "mdx";
+    theme?: "light" | "dark";
+    zoom?: number;
+    wrap?: boolean;
+    outline?: boolean;
+    scrollTo?: string;
+    mode?: "preview" | "edit";
+    search?: string;
+    fullscreen?: boolean;
+  };
+  comments?: DocComment[];
 };
 
 export interface ArtifactBase {

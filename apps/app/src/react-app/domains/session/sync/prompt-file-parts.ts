@@ -1,5 +1,7 @@
 import type { FilePartInput } from "@opencode-ai/sdk/v2/client";
 
+import { parseSessionReference } from "@/components/chat/session-reference";
+
 const FIRST_LINE_LOCAL_PATH_RE = /(?:file:\/\/[^\s"'`<>]+|~\/[^\s"'`<>]+|[A-Za-z]:[\\/][^\s"'`<>]+|(?<![:/])\/[A-Za-z0-9._~+%/-]*[\/.][A-Za-z0-9._~+%/-]*)/g;
 const TRAILING_PUNCTUATION_RE = /[),.;:]+$/;
 const PATH_START_RE = /^(?:file:\/\/|~\/|\/|[A-Za-z]:[\\/])/;
@@ -136,6 +138,11 @@ export function firstLineLocalFileParts(text: string, workspaceRoot: string): Fi
     const start = match.index ?? 0;
     if (!hasPathBoundary(firstLine, start)) continue;
     const raw = stripTrailingPunctuation(match[0]);
+    // A session route is a reference, never a file: its pill text stays on the first line, and
+    // treating `/workspace/<id>/session/<id>` as a path makes opencode try to Read it and fail
+    // with «Unable to read attachment». References are always on — no opt-out, no switch.
+    const routeCandidate = raw.startsWith("file://") ? raw.slice("file://".length) : raw;
+    if (parseSessionReference(routeCandidate)) continue;
     if (raw === match[0] && looksCutAtWhitespace(firstLine, start + match[0].length, raw)) continue;
     const absolute = toAbsolutePath(raw, workspaceRoot);
     if (!absolute || seen.has(absolute)) continue;

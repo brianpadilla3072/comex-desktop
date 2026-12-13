@@ -52,6 +52,14 @@ for (const live of [false, true]) test(`${live ? "plugin-injected" : "legacy mat
   assert.equal(disposed, 1);
 });
 
+test("the engine config registers the reasoning history compat plugin only when its directory is given", () => {
+  const withPlugin = renderOpencodeV2Config({ providers: [], skills: [], reasoningHistoryCompatPluginDirectory: "/fixture/reasoning-compat" });
+  const packages = (withPlugin.plugins as Array<{ package: string }>).map((entry) => entry.package);
+  assert.ok(packages.some((entry) => entry.includes("/fixture/reasoning-compat")));
+  const without = renderOpencodeV2Config({ providers: [], skills: [] });
+  assert.equal(without.plugins, undefined);
+});
+
 test("the engine config carries the default web-search provider when one is chosen", () => {
   const withProvider = renderOpencodeV2Config({ providers: [], skills: [], websearchProvider: "tavily" });
   assert.deepEqual(withProvider.websearch, { provider: "tavily" });

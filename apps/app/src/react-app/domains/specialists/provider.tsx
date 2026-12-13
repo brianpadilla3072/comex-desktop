@@ -15,6 +15,9 @@ import { createOpenworkServerClient, type OpenworkServerClient, type SpecialistA
 import { pickDirectory, workspaceSetRuntimeActive, workspaceSetSelected } from "@/app/lib/desktop";
 import { isDesktopRuntime } from "@/app/utils";
 import { resolveOpenworkConnection } from "@/react-app/shell/openwork-connection";
+import { useRemotePairingSetupPending } from "@/react-app/shell/remote-pairing-setup-state";
+import { useComexArtifactsFeature } from "../session/comex/use-comex-feature";
+import { useArtifactUiStore } from "../artifacts/state/artifact-store";
 import { SpecialistIntegrationsDialog } from "./integrations-dialog";
 import { SpecialistLibraryDialog } from "./library-dialog";
 import { specialistErrorMessage } from "./error-message";
@@ -58,6 +61,8 @@ export function SpecialistApplicationsProvider({ children }: { children: ReactNo
   const returnTo = useRef<string | null>(null);
   const [projectName, setProjectName] = useState("");
   const [dismissed, setDismissed] = useState(() => { try { return localStorage.getItem("specialists.onboarding-dismissed") === "1"; } catch { return false; } });
+  const remotePairingSetupPending = useRemotePairingSetupPending();
+  const autoOpenedApplicationForm = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // One client per connection. A new client on every 15 s refetch made the query data new each
@@ -82,10 +87,62 @@ export function SpecialistApplicationsProvider({ children }: { children: ReactNo
   const active = catalog?.enabled ? (workspaceId
     ? catalog.applications.find(app => app.workspaceIds.includes(workspaceId))
     : catalog.applications.find(app => app.id === catalog.activeApplicationId) ?? catalog.applications[0]) ?? null : null;
+
+  // A table output IS a spreadsheet. Open it as a native side view the moment the
+  // assistant generates it — no extra button in the library dialog. The query key
+  // is shared with that dialog, so one poll serves both. The first load only seeds
+  // the "already seen" set, so old outputs never pop open when the app starts.
+  const artifactsEnabled = useComexArtifactsFeature(query.data?.client ?? null);
+  const outputsQuery = useQuery({
+    queryKey: ["specialist-outputs", query.data?.client.baseUrl, active?.id],
+    queryFn: () => query.data!.client.getSpecialistOutputs(active!.id),
+    enabled: Boolean(query.data?.client && active && catalog?.outputsEnabled && artifactsEnabled),
+    retry: false,
+    refetchInterval: location.pathname.includes("/session/") ? 3_000 : 30_000,
+  });
+  const mountedAt = useRef(Date.now());
+  const seenOutputs = useRef<{ key: string; ids: Set<string> } | null>(null);
   useEffect(() => {
+    const client = query.data?.client;
+    const list = outputsQuery.data?.outputs;
+    if (!client || !active || !list) return;
+    const key = `${client.baseUrl}:${active.id}`;
+    const seen = seenOutputs.current;
+    const firstLoad = !seen || seen.key !== key;
+    const ids = firstLoad ? new Set<string>() : seen.ids;
+    // An output created while this page was loading is new too; only genuinely old
+    // ones seed the set. Otherwise the first poll would swallow a just-generated table.
+    const fresh = firstLoad
+      ? list.filter(output => output.createdAt >= mountedAt.current)
+      : list.filter(output => !ids.has(output.id) || output.createdAt >= mountedAt.current);
+    for (const output of list) ids.add(output.id);
+    seenOutputs.current = { key, ids };
+    const table = fresh.find(output => output.kind === "table" && (!workspaceId || output.workspaceId === workspaceId));
+    if (!table) return;
+    void client.createArtifactFromOutput(active.id, table.id, table.workspaceId)
+      .then(result => useArtifactUiStore.getState().requestArtifactTab({
+        artifactId: result.meta.id,
+        appId: active.id,
+        label: table.title,
+        ...(table.workspaceId ? { workspaceId: table.workspaceId } : {}),
+      }))
+      .catch(() => undefined);
+  }, [outputsQuery.data, query.data?.client, active, workspaceId]);
+
+  useEffect(() => {
+    // First-run remote access and application creation are separate decisions. Never stack their
+    // dialogs: finish or skip remote setup first, then open the application form.
+    if (remotePairingSetupPending && autoOpenedApplicationForm.current) {
+      autoOpenedApplicationForm.current = false;
+      setForm(current => current === "create" ? null : current);
+    }
+    if (remotePairingSetupPending || form) return;
     // Never open a form this connection cannot submit (a browser session only reads).
-    if (catalog?.enabled && catalog.writable !== false && !catalog.user && !catalog.applications.length && !dismissed) setForm(current => current ?? "create");
-  }, [catalog, dismissed]);
+    if (catalog?.enabled && catalog.writable !== false && !catalog.user && !catalog.applications.length && !dismissed) {
+      autoOpenedApplicationForm.current = true;
+      setForm("create");
+    }
+  }, [catalog, dismissed, form, remotePairingSetupPending]);
   useEffect(() => {
     const refresh = () => { void query.refetch(); };
     window.addEventListener("openwork-server-settings-changed", refresh);
@@ -97,6 +154,7 @@ export function SpecialistApplicationsProvider({ children }: { children: ReactNo
     return () => { document.title = previous; };
   }, [active?.name]);
   function closeForm() {
+    autoOpenedApplicationForm.current = false;
     setForm(null); setDismissed(true); returnTo.current = null;
     try { localStorage.setItem("specialists.onboarding-dismissed", "1"); } catch {}
   }
@@ -281,11 +339,11 @@ function ApplicationForm({ client, catalog, existing, preferredWorkspaceId, onCl
 
 export function SpecialistApplicationSwitcher({ fallbackName }: { fallbackName: string }) {
   const state = useSpecialistApplications();
-  if (!state?.catalog?.enabled) return <span className="truncate text-[15px] font-medium tracking-[-0.4px]" title={fallbackName}>{fallbackName}</span>;
+  if (!state?.catalog?.enabled) return <span className="min-w-0 truncate text-[15px] font-medium tracking-[-0.4px]" title={fallbackName}>{fallbackName}</span>;
   const name = state.active?.name ?? fallbackName;
   const writable = state.catalog.writable !== false;
   return <DropdownMenu>
-    <DropdownMenuTrigger render={<Button variant="ghost" className="titlebar-no-drag min-w-0 max-w-full gap-1 px-1 text-[15px]" aria-label="Cambiar aplicación especialista" title={name} disabled={state.busy} />}><span className="truncate">{name}</span><ChevronDown className="size-3 shrink-0" /></DropdownMenuTrigger>
+    <DropdownMenuTrigger render={<Button variant="ghost" className="titlebar-no-drag shrink min-w-0 max-w-full gap-1 px-1 text-[15px]" aria-label="Cambiar aplicación especialista" title={name} disabled={state.busy} />}><span className="min-w-0 truncate">{name}</span><ChevronDown className="size-3 shrink-0" /></DropdownMenuTrigger>
     <DropdownMenuContent align="start" className="w-72">
       {state.catalog.applications.map(app => <DropdownMenuItem key={app.id} onClick={() => void state.open(app)}><span className="min-w-0"><span className="block truncate">{app.name}{app.id === state.active?.id ? " ✓" : ""}</span><span className="block truncate text-xs text-muted-foreground">{app.specialty}</span></span></DropdownMenuItem>)}
       {state.catalog.applications.length ? <DropdownMenuSeparator /> : null}

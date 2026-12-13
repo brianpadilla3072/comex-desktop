@@ -57,6 +57,21 @@ import type {
 import type { ComputerRequest } from "@openwork/types/desktop-ipc";
 export type { BrowserStatePayload } from "@openwork/browser-tabs";
 
+/** A page element picked with the built-in browser's element selector. */
+export type BrowserPickedElement = {
+  sessionId: string | null;
+  url: string;
+  title: string;
+  tag: string;
+  id: string;
+  className: string;
+  text: string;
+  selector: string;
+  comment: string;
+  /** Optional PNG data URL of the picked node; best-effort, may be absent. */
+  screenshot?: string;
+};
+
 export type BrowserPresentationMode = "hidden" | "floating" | "side" | "fullscreen";
 
 export type BrowserProxyState = {
@@ -114,6 +129,7 @@ declare global {
       };
       shell?: {
         openExternal?: (url: string) => Promise<{ ok: boolean; pending?: boolean; error?: string } | void>;
+        getWebUrl?: () => Promise<string | null>;
         relaunch?: () => Promise<void>;
       };
       system?: {
@@ -206,7 +222,6 @@ declare global {
         setVisibleSession?: (sessionId: string | null) => Promise<string | null>;
         /** Tells the host how the visible conversation shows its browser, so Escape inside a full-screen page can leave full screen. */
         setPresentation?: (sessionId: string | null, mode: BrowserPresentationMode) => Promise<boolean>;
-        /** A small JPEG preview of the visible conversation's on-screen tab, or null when none may be captured. */
         /** Brings the popped-out browser window to the front. Only for the person's own action. */
         focusWindow?: () => Promise<boolean>;
         /** A new thread's first message made it this session: its browser tabs become the session's. */
@@ -225,6 +240,8 @@ declare global {
         closeAllTabs?: () => Promise<string[]>;
         closeSessionTabs?: (sessionId: string) => Promise<string[]>;
         selectTab?: (tabId: string) => Promise<string>;
+        /** A small PNG preview of one tab's current frame for the chat activity card, or null when none may be captured. */
+        captureThumbnail?: (tabId: string) => Promise<string | null>;
         reorderTabs?: (tabIds: string[]) => Promise<BrowserPanelTab[]>;
         taskControl?: (tabId: string, action: "pause" | "resume") => Promise<void>;
         listTabs?: () => Promise<BrowserPanelTab[]>;
@@ -246,6 +263,10 @@ declare global {
         onPanelClosed?: (callback: (payload?: BrowserPanelOwnerPayload) => void) => () => void;
         /** Escape was pressed inside the page of a conversation shown full screen. */
         onPresentationExit?: (callback: (payload: { sessionId: string | null; tabId: string }) => void) => () => void;
+        /** Turn the element picker on or off for the visible browser tab. */
+        setElementSelector?: (active: boolean) => Promise<boolean>;
+        onElementPicked?: (callback: (payload: BrowserPickedElement) => void) => () => void;
+        onElementSelectorExit?: (callback: (payload: { sessionId: string | null }) => void) => () => void;
       };
       terminal?: {
         create?: (options: { cwd: string; cols: number; rows: number }) => Promise<{ terminalId: string }>;

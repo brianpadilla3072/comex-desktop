@@ -7,6 +7,7 @@ import { connectorPrompt, encodeConnectorToken, parseConnectorToken } from "./co
 import {
   encodeSessionReferenceToken,
   parseSessionReferenceToken,
+  parseSessionRouteReference,
   sessionReferencePrompt,
   sessionReferenceText,
 } from "./session-reference-token";
@@ -31,7 +32,7 @@ export type ComposerPill =
   | { kind: "connect-skill"; slug: string; name: string; marketplace: string; capability: string }
   | { kind: "connector"; name: string }
   | { kind: "computer"; target: ComputerTarget }
-  | { kind: "session"; workspaceId: string; sessionId: string; title: string };
+  | { kind: "session"; workspaceId: string; sessionId: string; title: string; messageId?: string };
 
 type ComposerPillPart = Extract<ComposerPart, { type: "skill" | "connect-skill" | "connector" | "computer" | "session" }>;
 
@@ -54,6 +55,8 @@ export function parseComposerPillToken(segment: string): ComposerPill | null {
   if (connector) return { kind: "connector", name: connector };
   const session = parseSessionReferenceToken(segment);
   if (session) return { kind: "session", ...session };
+  const route = parseSessionRouteReference(segment);
+  if (route) return { kind: "session", ...route };
   const skill = segment.match(SKILL_TOKEN_RE)?.[1];
   return skill ? { kind: "skill", name: skill } : null;
 }
@@ -69,7 +72,7 @@ export function composerPillFromPart(part: ComposerPillPart): ComposerPill {
     case "computer":
       return { kind: "computer", target: part.target };
     case "session":
-      return { kind: "session", workspaceId: part.workspaceId, sessionId: part.sessionId, title: part.title };
+      return { kind: "session", workspaceId: part.workspaceId, sessionId: part.sessionId, title: part.title, ...(part.messageId ? { messageId: part.messageId } : {}) };
   }
 }
 
@@ -204,8 +207,9 @@ export function readComposerPill(value: unknown): ComposerPill | null {
     const workspaceId = stringField(value, "workspaceId");
     const sessionId = stringField(value, "sessionId");
     const title = stringField(value, "title") ?? "";
+    const messageId = stringField(value, "messageId");
     if (!workspaceId || !sessionId) return null;
-    const token = encodeSessionReferenceToken({ workspaceId, sessionId, title });
+    const token = encodeSessionReferenceToken({ workspaceId, sessionId, title, ...(messageId ? { messageId } : {}) });
     const parsed = token ? parseSessionReferenceToken(token) : null;
     return parsed ? { kind, ...parsed } : null;
   }
@@ -243,6 +247,9 @@ function getPillMatchers(): PillMatcher[] {
     { re: /\[connector [^\]\n]+\]/g, toPill: (match) => parseComposerPillToken(match[0]) },
     { re: /\[skill [^\]\n]+\]/g, toPill: (match) => parseComposerPillToken(match[0]) },
     { re: /\[session [^\]\n]+\]/g, toPill: (match) => parseComposerPillToken(match[0]) },
+    // A bare task route typed or pasted by hand, at a word boundary (not the
+    // tail of a URL): it sends as the same pill as the `[session …]` token.
+    { re: SESSION_ROUTE_RE, toPill: (match) => sessionRoutePillAt(match.input, match.index, match[0]) },
     // Instructions that older sends, or clients that flatten parts into one
     // string, left inline in the user's text.
     { re: templateRegExp(skillInstruction), toPill: (match) => match[1] ? { kind: "skill", name: match[1] } : null },
@@ -269,6 +276,45 @@ function isInstructionMatch(pill: ComposerPill, text: string) {
     return computerInstructionHistory(pill.target).includes(text);
   }
   return text === composerPillInstruction(pill);
+}
+
+/** A bare `/workspace/<id>/session/<id>` route somewhere in draft or sent text. */
+const SESSION_ROUTE_RE = /\/workspace\/[^\s/\]]+\/session\/[^\s/\]]+/g;
+/** Characters that may precede a hand-pasted route (not a URL tail like `example.com/workspace/…`). */
+const SESSION_ROUTE_BEFORE_RE = /[\s([{'"`]/;
+
+/** The session pill a route match stands for, when it starts at a word boundary. */
+function sessionRoutePillAt(input: string, index: number, raw: string): ComposerPill | null {
+  const before = index > 0 ? input[index - 1] : undefined;
+  if (before !== undefined && !SESSION_ROUTE_BEFORE_RE.test(before)) return null;
+  const value = parseSessionRouteReference(raw);
+  return value ? { kind: "session", ...value } : null;
+}
+
+/**
+ * Splits one plain-text segment on bare task routes, so a route the person
+ * typed or pasted (`/workspace/<id>/session/<id>`) sends as a session pill
+ * exactly like the composer's `#` picker token. Sentence punctuation after
+ * the route stays text; URL tails are left alone.
+ */
+export function splitTextSessionRoutes(text: string): ComposerPillTextSegment[] {
+  const segments: ComposerPillTextSegment[] = [];
+  let cursor = 0;
+  SESSION_ROUTE_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = SESSION_ROUTE_RE.exec(text)) !== null) {
+    const pill = sessionRoutePillAt(text, match.index, match[0]);
+    if (!pill) continue;
+    const trimmed = match[0].replace(/[.,;:!?)\]}"']+$/g, "");
+    const end = match.index + trimmed.length;
+    if (match.index > cursor) segments.push(text.slice(cursor, match.index));
+    segments.push(pill);
+    cursor = end;
+    SESSION_ROUTE_RE.lastIndex = end;
+  }
+  if (segments.length === 0) return [text];
+  if (cursor < text.length) segments.push(text.slice(cursor));
+  return segments;
 }
 
 /**

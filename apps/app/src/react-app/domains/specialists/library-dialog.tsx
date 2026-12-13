@@ -16,9 +16,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { OpenworkServerClient, SpecialistApplication, SpecialistDataset, SpecialistLibrary, SpecialistLibraryEntry, SpecialistOutput, SpecialistOutputAudit, SpecialistPanelBlock, SpecialistPanelResolution, SpecialistProposal, SpecialistSource, SpecialistSyncResult, SpecialistTask, SpecialistTaskSchedule } from "@/app/lib/openwork-server";
 import { MarkdownPreview } from "@/react-app/domains/session/artifacts/preview";
 import { comexDefaultTheme } from "@/react-app/design-system/comex-theme";
-import { useComexArtifactsFeature } from "../session/comex/use-comex-feature";
-import { useArtifactUiStore } from "../artifacts/state/artifact-store";
 import { specialistErrorMessage } from "./error-message";
+import { SaveToWorkspaceMenu } from "./save-to-workspace-menu";
 import { TaskIsolationReviewDialog } from "./task-isolation-review";
 import { t } from "../../../i18n";
 
@@ -364,6 +363,7 @@ function DatasetsView({ app, client, onBack }: { app: SpecialistApplication; cli
         </button>
         {/* Only Tavily research queries can re-run (datasets-refresh.ts answers 409 for any other). */}
         {dataset.provider === "tavily" ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => client.refreshSpecialistDataset(app.id, dataset.id, dataset.workspaceId), "Consulta re-ejecutada: el dataset quedó con un snapshot nuevo.")}>Actualizar</Button> : null}
+        <SaveToWorkspaceMenu applicationId={app.id} client={client} resource={{ kind: "dataset", id: dataset.id }} workspaceId={dataset.workspaceId} />
         <Button size="sm" variant="ghost" disabled={busy} aria-label={`Eliminar ${dataset.name}`} onClick={() => setPendingDelete({ id: dataset.id, workspaceId: dataset.workspaceId, name: dataset.name })}><Trash2 className="size-4" /></Button>
       </div>
       <p className="text-xs text-muted-foreground">
@@ -473,6 +473,7 @@ function SourceRow({ app, client, source, open, onToggle, multi }: { app: Specia
       <LibraryBig className="size-4 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1 truncate font-medium">{source.title}</span>
       <Badge variant="outline">{source.provider}</Badge>
+      <SaveToWorkspaceMenu applicationId={app.id} client={client} resource={{ kind: "source", id: source.id }} workspaceId={source.workspaceId} />
     </div>
     <p className="text-xs text-muted-foreground">
       {source.id}{multi ? ` · ${source.workspaceName}` : ""} · {source.chunks ? `${source.chunks} ${source.chunks === 1 ? "pasaje" : "pasajes"}` : "sin pasajes citables"} · {formatWhen(source.retrievedAt)}
@@ -680,7 +681,7 @@ export function PanelResolutionBlocks({ resolution, spec }: { resolution: Specia
           return <div key={index} className="grid gap-1 text-xs">
             <p className="font-medium">{block.title ?? block.y.join(", ")}</p>
             <svg viewBox={`0 0 300 80`} className="h-20 w-full" role="img" aria-label={`Gráfico de líneas: ${block.title ?? block.y.join(", ")}`}>
-              {lineMin < 0 && lineMax > 0 ? <line x1="0" x2="300" y1={yFor(0)} y2={yFor(0)} stroke="#9ca3af" strokeWidth="0.5" strokeDasharray="3 3" /> : null}
+              {lineMin < 0 && lineMax > 0 ? <line x1="0" x2="300" y1={yFor(0)} y2={yFor(0)} stroke="var(--muted-foreground)" strokeWidth="0.5" strokeDasharray="3 3" /> : null}
               {series.map((entry, seriesIndex) => {
                 const color = comexDefaultTheme.chartSeries[seriesIndex % 4];
                 const coords = entry.values.map((value, pointIndex) => value === null ? null : { x: (pointIndex / Math.max(1, entry.values.length - 1)) * 300, y: yFor(value) });
@@ -726,9 +727,6 @@ function OutputsSummary({ app, client }: { app: SpecialistApplication; client: O
 function OutputsView({ app, client, onBack }: { app: SpecialistApplication; client: OpenworkServerClient; onBack(): void }) {
   const query = useQuery(outputsQuery(client, app));
   const queryClient = useQueryClient();
-  const artifactsEnabled = useComexArtifactsFeature(client);
-  const requestArtifactTab = useArtifactUiStore(state => state.requestArtifactTab);
-  const [openingId, setOpeningId] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<SpecialistOutput | null>(null);
@@ -736,16 +734,6 @@ function OutputsView({ app, client, onBack }: { app: SpecialistApplication; clie
     setError(null);
     try { await client.deleteSpecialistOutput(app.id, output.id, output.workspaceId); await queryClient.invalidateQueries({ queryKey: OUTPUTS_KEY(client, app) }); }
     catch (cause) { setError(specialistErrorMessage(cause, "No se pudo eliminar la salida.")); }
-  }
-  async function openInPanel(output: SpecialistOutput) {
-    setError(null);
-    setOpeningId(output.id);
-    try {
-      const result = await client.createArtifactFromOutput(app.id, output.id, output.workspaceId);
-      requestArtifactTab({ artifactId: result.meta.id, appId: app.id, label: output.title, ...(output.workspaceId ? { workspaceId: output.workspaceId } : {}) });
-    } catch (cause) {
-      setError(specialistErrorMessage(cause, "No se pudo abrir el artefacto en el panel."));
-    } finally { setOpeningId(null); }
   }
   if (query.isPending) return <><Button variant="ghost" size="sm" className="justify-self-start" onClick={onBack}><ArrowLeft className="size-4" />Volver</Button><Skeleton className="h-24 w-full" /></>;
   if (query.isError) return <><Button variant="ghost" size="sm" className="justify-self-start" onClick={onBack}><ArrowLeft className="size-4" />Volver</Button><p role="alert" className="text-sm text-destructive">No se pudieron leer las salidas. <Button variant="link" onClick={() => void query.refetch()}>Volver a intentar</Button></p></>;
@@ -767,7 +755,7 @@ function OutputsView({ app, client, onBack }: { app: SpecialistApplication; clie
         <span className="min-w-0 flex-1 truncate font-medium">{output.title}</span>
         <Badge variant="outline">{OUTPUT_LABEL[output.kind]}</Badge>
         <Button size="sm" variant="ghost" aria-expanded={openId === output.id} onClick={() => setOpenId(openId === output.id ? null : output.id)}>{openId === output.id ? "Ocultar" : "Ver"}</Button>
-        {artifactsEnabled ? <Button size="sm" variant="outline" aria-label={`Abrir ${output.title} en el panel`} disabled={openingId === output.id} onClick={() => void openInPanel(output)}>{openingId === output.id ? "Abriendo…" : "Abrir en el panel"}</Button> : null}
+        <SaveToWorkspaceMenu applicationId={app.id} client={client} resource={{ kind: "output", id: output.id }} workspaceId={output.workspaceId} />
         <Button size="sm" variant="ghost" aria-label={`Eliminar salida ${output.title}`} onClick={() => setPendingDelete(output)}><Trash2 className="size-4" /></Button>
       </div>
       {multi ? <p className="text-xs text-muted-foreground">{output.workspaceName} · {formatWhen(output.updatedAt)}</p> : null}

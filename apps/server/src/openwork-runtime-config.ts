@@ -33,6 +33,7 @@ import {
   openworkChromeDevtoolsPluginPath,
   openworkComputerUsePluginPath,
   openworkPdfAttachmentsPluginPath,
+  openworkReasoningHistoryCompatPluginPath,
 } from "./openwork-extensions-plugin-path.js";
 import type { ServerConfig } from "./types.js";
 import { runtimeStorageDir } from "./runtime-db.js";
@@ -115,6 +116,7 @@ export function buildOpenworkRuntimeConfigObjectFromSnapshot(
       openworkOfficeAttachmentsPluginPath(),
       openworkSpreadsheetsPluginPath(),
       openworkPdfAttachmentsPluginPath(),
+      openworkReasoningHistoryCompatPluginPath(),
       openworkAnthropicAdaptiveThinkingPluginPath(),
       openworkAnthropicToolSchemaPluginPath(),
       openworkTitleRecoveryPluginPath(),

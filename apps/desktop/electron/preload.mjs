@@ -228,6 +228,9 @@ contextBridge.exposeInMainWorld("__OPENWORK_ELECTRON__", {
     openExternal(url) {
       return ipcRenderer.invoke("openwork:shell:openExternal", url);
     },
+    getWebUrl() {
+      return ipcRenderer.invoke("openwork:web-url");
+    },
     relaunch() {
       return ipcRenderer.invoke("openwork:shell:relaunch");
     },
@@ -328,6 +331,7 @@ contextBridge.exposeInMainWorld("__OPENWORK_ELECTRON__", {
     releaseTab(tabId, sessionId) { return ipcRenderer.invoke("openwork:browser:releaseTab", tabId, sessionId); },
     closeSessionTabs(sessionId) { return ipcRenderer.invoke("openwork:browser:closeSessionTabs", sessionId); },
     selectTab(tabId) { return ipcRenderer.invoke("openwork:browser:selectTab", tabId); },
+    captureThumbnail(tabId) { return ipcRenderer.invoke("openwork:browser:captureThumbnail", tabId); },
     reorderTabs(tabIds) { return ipcRenderer.invoke("openwork:browser:reorderTabs", tabIds); },
     taskControl(tabId, action) { return ipcRenderer.invoke("openwork:browser:taskControl", tabId, action); },
     setProxy(proxy) { return ipcRenderer.invoke("openwork:browser:setProxy", proxy); },
@@ -360,6 +364,27 @@ contextBridge.exposeInMainWorld("__OPENWORK_ELECTRON__", {
       const handler = (_event, payload) => callback(payload);
       ipcRenderer.on("openwork:browser:presentation-exit", handler);
       return () => ipcRenderer.removeListener("openwork:browser:presentation-exit", handler);
+    },
+    onAddToChat(callback) {
+      const handler = (_event, payload) => callback(payload);
+      ipcRenderer.on("openwork:browser:add-to-chat", handler);
+      return () => ipcRenderer.removeListener("openwork:browser:add-to-chat", handler);
+    },
+    onAddComment(callback) {
+      const handler = (_event, payload) => callback(payload);
+      ipcRenderer.on("openwork:browser:add-comment", handler);
+      return () => ipcRenderer.removeListener("openwork:browser:add-comment", handler);
+    },
+    setElementSelector(active) { return ipcRenderer.invoke("openwork:browser:setElementSelector", active); },
+    onElementPicked(callback) {
+      const handler = (_event, payload) => callback(payload);
+      ipcRenderer.on("openwork:browser:element-picked", handler);
+      return () => ipcRenderer.removeListener("openwork:browser:element-picked", handler);
+    },
+    onElementSelectorExit(callback) {
+      const handler = (_event, payload) => callback(payload);
+      ipcRenderer.on("openwork:browser:element-selector-exit", handler);
+      return () => ipcRenderer.removeListener("openwork:browser:element-selector-exit", handler);
     },
   },
   // Development-only observation of native popup menus; main registers no handler otherwise.

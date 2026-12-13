@@ -4,7 +4,7 @@ import type { ComposerMentionKind } from "./mention-encoding";
 import { encodeComposerMentionValue } from "./mention-encoding";
 import { connectSkillPrompt } from "./connect-skill-token";
 import { connectorPrompt } from "./connector-token";
-import { sessionReferencePrompt } from "./session-reference-token";
+import { sessionReferencePrompt, sessionReferencePromptHistory } from "./session-reference-token";
 import { createPastedTextChip, type PastedTextChip } from "./pasted-text";
 import {
   composerPillText,
@@ -106,12 +106,28 @@ function instructionMatchers(): InstructionMatcher[] {
       re: new RegExp(escapeRegExp(instruction), "g"),
       toToken: () => pill({ kind: "computer", target }),
     }))),
-    ...[true, false].map((titled): InstructionMatcher => ({
-      re: templateRegExp(titled ? ["title", "sessionId", "workspaceId"] : ["sessionId", "workspaceId"], (slots) => sessionReferencePrompt({
+    ...[true, false].flatMap((titled): InstructionMatcher[] => [sessionReferencePrompt, sessionReferencePromptHistory].map((renderPrompt): InstructionMatcher => ({
+      re: templateRegExp(titled ? ["title", "sessionId", "workspaceId"] : ["sessionId", "workspaceId"], (slots) => renderPrompt({
         workspaceId: slots.workspaceId!, sessionId: slots.sessionId!, title: titled ? slots.title! : "",
       })),
       toToken: (groups) => {
         const parsed = readComposerPill({ kind: "session", workspaceId: groups.workspaceId, sessionId: groups.sessionId, title: groups.title ?? "" });
+        return parsed ? pill(parsed) : null;
+      },
+    }))),
+    // References pointing at one specific message carry its id in the steering text.
+    ...[true, false].map((titled): InstructionMatcher => ({
+      re: templateRegExp(
+        titled ? ["title", "sessionId", "workspaceId", "messageId"] : ["sessionId", "workspaceId", "messageId"],
+        (slots) => sessionReferencePrompt({
+          workspaceId: slots.workspaceId!, sessionId: slots.sessionId!, title: titled ? slots.title! : "", messageId: slots.messageId!,
+        }),
+      ),
+      toToken: (groups) => {
+        const parsed = readComposerPill({
+          kind: "session", workspaceId: groups.workspaceId, sessionId: groups.sessionId, title: groups.title ?? "",
+          ...(groups.messageId ? { messageId: groups.messageId } : {}),
+        });
         return parsed ? pill(parsed) : null;
       },
     })),

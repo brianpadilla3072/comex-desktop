@@ -43,7 +43,7 @@ type MarkdownBlockInnerProps = {
   className?: string;
   text: string;
   streaming?: boolean;
-  /** Opt in only for conversation prose, never tool output or artifact previews. */
+  /** Session references are always on by default; untrusted markdown still never resolves them. */
   sessionReferences?: boolean;
   highlightQuery?: string;
   /** Text-first rail: GitHub pull request and issue links show their mark. */
@@ -66,7 +66,7 @@ function MarkdownBlockInner({
   className,
   text,
   streaming,
-  sessionReferences = false,
+  sessionReferences = true,
   highlightQuery,
   githubReferences = false,
   ...props

@@ -1,3 +1,6 @@
+import { captureRelaunchEnvironment, desktopRelaunchPlan } from "./relaunch-environment.mjs";
+import { desktopLocalWebEnabled } from "./desktop-local-web.mjs";
+import { resolveWebAppUrl } from "./web-app-url.mjs";
 import { companionEnabled } from "./companion-platform.mjs";
 import { processBlankSlateProfile, resolveBlankSlateLaunch } from "./blank-slate-profile.mjs";
 import { createDesktopCompanion } from "./desktop-companion.mjs";
@@ -247,11 +250,13 @@ if (BLANK_SLATE_LAUNCH.enabled || process.env.OPENWORK_ELECTRON_USE_MOCK_KEYCHAI
 const RELEASE_DOWNLOAD_BASE_URL = "https://github.com/brianpadilla3072/comex-desktop/releases/latest/download";
 const RELEASE_PAGE_URL = "https://github.com/brianpadilla3072/comex-desktop/releases/latest";
 const DOCS_PAGE_URL = "https://openworklabs.com/docs";
+const runtimeRef = { current: null };
 const applicationMenu = createApplicationMenu({
   appName: APP_NAME,
   docsUrl: DOCS_PAGE_URL,
   getWindow: () => createMainWindow(),
   closeBrowserTab: (host) => browserPanel?.closeFocusedBrowserTab(host) ?? false,
+  getServerUrl: async () => resolveStandaloneWebUrl(),
 });
 
 let browserPanel = null;
@@ -408,6 +413,7 @@ const uiControlServer = createUiControlServer({
   appIdentifier: APP_IDENTIFIER,
   getWindow: () => createMainWindow(),
   browserTask: (args, options) => browserPanel?.browserTask(args, options) ?? { ok: false, code: "browser_unavailable" },
+  browserView: (request, options) => browserPanel?.webView(request, options) ?? { version: 1, ok: false, code: "browser_view_unavailable", error: "Browser unavailable" },
   computerTask: async (args, options) => {
     if (!["computer_status", "computer_close"].includes(args?.name)) {
       const denied = await checkComputerPermission(computerChatOf(args));
@@ -491,6 +497,13 @@ const userDataPath = BLANK_SLATE_LAUNCH.userDataPath ?? resolveUserDataPath({
   userDataOverride: process.env.OPENWORK_ELECTRON_USERDATA,
 });
 app.setPath("userData", userDataPath);
+// Owned by this main-process lifetime; runtime child paths must not become launch paths.
+const desktopLaunchPaths = captureRelaunchEnvironment(process.env);
+function prepareDesktopRelaunch() {
+  for (const [key, value] of Object.entries(desktopRelaunchPlan(desktopLaunchPaths, userDataPath).paths)) {
+    if (value === null) delete process.env[key]; else process.env[key] = value;
+  }
+}
 const desktopStartupLog = createStartupLog({ directory: path.join(userDataPath, "logs") });
 const endAppReady = startupPhase("app.ready");
 app.once("quit", () => desktopStartupLog.close());
@@ -1551,6 +1564,7 @@ await applyDesktopFreeBuildSettings({ appVersion: resolveAppVersion(app) });
 const runtimeManager = createRuntimeManager({
   app,
   desktopRoot: path.resolve(__dirname, ".."),
+  desktopWebRoot: desktopWebRoot(),
   listLocalWorkspacePaths: () => workspaceStore.listLocalWorkspacePaths(),
   // This callback stays in Electron's main process. Engine tools and shell
   // commands cannot approve a Drive write by replaying a token or HTTP reply.
@@ -1602,6 +1616,7 @@ const runtimeManager = createRuntimeManager({
         loadSafeStorage: () => require("electron").safeStorage,
       }),
 });
+runtimeRef.current = runtimeManager;
 const initialRunnerBootstrap = workspaceStore.readDesktopBootstrapConfigSync();
 const legacyRunnerBaseUrls = [
   initialRunnerBootstrap.apiBaseUrl,
@@ -2082,6 +2097,21 @@ function applyNativeTheme(mode) {
   return true;
 }
 
+function desktopWebRoot() {
+  return app.isPackaged ? path.join(process.resourcesPath, "app-dist") : path.resolve(__dirname, "../../app/dist");
+}
+
+async function resolveStandaloneWebUrl() {
+  const info = await runtimeRef.current?.openworkServerInfo?.();
+  if (desktopLocalWebEnabled() && runtimeRef.current?.enableDesktopWeb) {
+    await runtimeRef.current.enableDesktopWeb(desktopWebRoot());
+  }
+  return resolveWebAppUrl({
+    serverUrl: typeof info?.baseUrl === "string" ? info.baseUrl : null,
+    currentUrl: mainWindow?.webContents.getURL() ?? "",
+  });
+}
+
 // Desktop IPC command registry. Every command invokable from the renderer's
 // desktopBridge Proxy (apps/app/src/app/lib/desktop.ts) has exactly one
 // entry here; handlers receive the ipcMain event followed by the renderer
@@ -2097,6 +2127,14 @@ const desktopCommandHandlers = {
   "__startSpeechDictation": async (event, requestId, language) => speechDictation.start(event, mainWindow, requestId, language),
   "__stopSpeechDictation": async (event, requestId) => speechDictation.stop(event, requestId),
   "__abortSpeechDictation": async (event, requestId) => speechDictation.abort(event, requestId),
+  openWebInBrowser: async () => {
+    const url = await resolveStandaloneWebUrl();
+    if (!url) return { ok: false, code: "web_unavailable", error: "La web de Comex no está iniciada. Inicia el servicio web y vuelve a intentar." };
+    const result = await openExternalUrl(url);
+    return result.ok === true
+      ? { ok: true, url }
+      : { ok: false, url, error: result.error ?? "No se pudo abrir el navegador." };
+  },
   "workspaceBootstrap": async (event, ...args) => {
       return workspaceStore.readWorkspaceState();
   },
@@ -2853,6 +2891,7 @@ if (isDevMode) {
       // Best effort — never block the relaunch on a flush failure.
     }
     setTimeout(() => {
+      prepareDesktopRelaunch();
       app.relaunch();
       // Graceful quit (not app.exit) so before-quit teardown runs and managed
       // sidecars are stopped — a hard exit orphans them and they can hold
@@ -3212,6 +3251,7 @@ ipcMain.on("openwork:window-fullscreen-sync", (event) => {
   event.returnValue = BrowserWindow.fromWebContents(event.sender)?.isFullScreen() ?? false;
 });
 ipcMain.handle("openwork:desktop", handleDesktopInvoke);
+ipcMain.handle("openwork:web-url", async () => resolveStandaloneWebUrl());
 ipcMain.handle("openwork:shell:openExternal", async (_event, url) => {
   if (typeof url !== "string" || url.trim().length === 0) {
     return { ok: false, error: "empty url" };
@@ -3219,6 +3259,7 @@ ipcMain.handle("openwork:shell:openExternal", async (_event, url) => {
   return openExternalUrl(url.trim());
 });
 ipcMain.handle("openwork:shell:relaunch", async () => {
+  prepareDesktopRelaunch();
   app.relaunch();
   app.quit();
 });

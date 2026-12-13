@@ -8,6 +8,7 @@ export function comexWorkspaceEnabled(env: NodeJS.ProcessEnv = process.env): boo
   return resolveFeature("comexWorkspace", { ...context, rollouts: {}, overrides: {} }).enabled;
 }
 
+
 /** Operator-controlled boolean, off by default in the Comex distribution. */
 export function openworkPromotionsEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   const context = parseFeatureEnvironment(env);
@@ -158,6 +159,13 @@ export function remoteDevicePairingEnabled(env: NodeJS.ProcessEnv = process.env)
   const context = parseFeatureEnvironment(env);
   if (context.problems.some(problem => problem.fatal)) return false;
   return resolveFeature("remoteDevicePairing", { ...context, rollouts: {}, overrides: {} }).enabled;
+}
+
+/** Reusable, hashed remote pairing codes. Production has no code until an owner configures one. */
+export function remotePairingCodeEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const context = parseFeatureEnvironment(env);
+  if (context.problems.some(problem => problem.fatal)) return false;
+  return resolveFeature("remotePairingCode", { ...context, rollouts: {}, overrides: {} }).enabled;
 }
 
 /** `openwork-server web` keeps manual approvals because the web app answers them. */

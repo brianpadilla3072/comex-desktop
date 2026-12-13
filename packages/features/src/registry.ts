@@ -104,6 +104,17 @@ function defineFeatures<const T extends Record<string, FeatureDefinition>>(featu
 const everywhere = ["cloud", "self_hosted"] as const
 
 export const FEATURES = defineFeatures({
+  desktopLocalWeb: {
+    label: "Local desktop web access",
+    description: "Open the current desktop conversation in a connected local web browser using the existing server.",
+    category: "experience",
+    added: "2026-11-25",
+    since: "2026-11",
+    author: "brianpadilla3072",
+    docs: "docs/features/desktop-local-web/README.md",
+    deployments: ["self_hosted"],
+    default: false,
+  },
   desktopCompanion: {
     label: "Desktop companion",
     description: "Keep a small companion at the top of the desktop, continue the current chat and answer its requests while the main window is hidden.",
@@ -145,6 +156,17 @@ export const FEATURES = defineFeatures({
     since: "2026-11",
     author: "brianpadilla3072",
     docs: "docs/features/remote-device-pairing/README.md",
+    deployments: ["self_hosted"],
+    default: true,
+  },
+  remotePairingCode: {
+    label: "Reusable remote pairing code",
+    description: "Configure a reusable code for pairing new devices without generating a one-time code on the desktop. The code is stored only as a hash and can be rotated or removed.",
+    category: "experience",
+    added: "2026-11-24",
+    since: "2026-11",
+    author: "brianpadilla3072",
+    docs: "docs/features/remote-pairing-code/README.md",
     deployments: ["self_hosted"],
     default: true,
   },
@@ -267,7 +289,7 @@ export const FEATURES = defineFeatures({
     author: "brianpadilla3072",
     docs: "docs/features/comex-chat-commands/README.md",
     deployments: ["self_hosted"],
-    default: false,
+    default: true,
   },
   comexScopedMemory: {
     label: "Conversation, project and application memory",
@@ -311,7 +333,7 @@ export const FEATURES = defineFeatures({
     author: "brianpadilla3072",
     docs: "docs/features/comex-office-reference/README.md",
     deployments: ["self_hosted"],
-    default: false,
+    default: true,
   },
   browserAgentPointer: {
     label: "Visible browser agent pointer",

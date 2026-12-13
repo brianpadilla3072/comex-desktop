@@ -12,6 +12,7 @@ import {
   Loader2,
   MessagesSquare,
   Maximize2,
+  MousePointer2,
   PanelRight,
   PictureInPicture2,
   ShieldOff,
@@ -23,6 +24,8 @@ import { useDragControls } from "motion/react";
 import { AGENT_VIEWPORTS, type AgentViewportKey } from "@openwork/browser-tabs";
 
 import type { OpenworkServerClient } from "@/app/lib/openwork-server";
+import { useSpecialistApplications } from "../../specialists/provider";
+import { SaveToWorkspaceMenu } from "../../specialists/save-to-workspace-menu";
 import { PanelTab, PanelTabClose, PanelTabItem, PanelTabList } from "@/components/panel-tabs";
 import { Button } from "@/components/ui/button";
 import { TaskRecovery } from "@/components/chat/task-recovery";
@@ -242,6 +245,8 @@ export function BrowserPanelContent({
   presentation,
 }: BrowserPanelContentProps) {
   const isAvailable = Boolean(getElectronBrowser());
+  const specialist = useSpecialistApplications();
+  const [elementPickerActive, setElementPickerActive] = React.useState(false);
   const suspended = tab.status === "suspended";
   const busy = tab.status === "suspending" || tab.status === "restoring";
   const pageFailure = tab.loadError?.code === "page_load_failed" ? tab.loadError : null;
@@ -251,6 +256,21 @@ export function BrowserPanelContent({
   const contentRef = React.useRef<HTMLDivElement>(null);
   const urlInputRef = React.useRef<HTMLInputElement>(null);
   const [failure, setFailure] = React.useState<{ owner: string; title: string; details: string } | null>(null);
+  const saveUrl = (() => {
+    if (!specialist?.client || !specialist.active) return null;
+    try {
+      const parsed = new URL(tab.url);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+      return {
+        applicationId: specialist.active.id,
+        client: specialist.client,
+        resource: { kind: "url" as const, url: parsed.href, title: tab.label },
+        workspaceId: specialist.active.workspaceIds[0],
+      };
+    } catch {
+      return null;
+    }
+  })();
   const failureOwner = JSON.stringify([sessionId, tab.id]);
   const reportFailure = React.useCallback((title: string, error: unknown) => {
     setFailure({ owner: failureOwner, title, details: error instanceof Error ? error.message : String(error) });
@@ -261,6 +281,24 @@ export function BrowserPanelContent({
       setUrlInput(tab.url);
     }
   }, [tab.id, tab.url]);
+
+  // The picker is per browser tab in the host. Escape inside the page and a tab
+  // switch both bring this button back to its resting state.
+  React.useEffect(() => {
+    setElementPickerActive(false);
+    if (!isAvailable) return;
+    const browser = getElectronBrowser();
+    const offExit = browser?.onElementSelectorExit?.(payload => {
+      if (!payload?.sessionId || payload.sessionId === sessionId) setElementPickerActive(false);
+    });
+    return () => { offExit?.(); void browser?.setElementSelector?.(false); };
+  }, [isAvailable, sessionId, tab.id]);
+
+  const toggleElementPicker = React.useCallback(() => {
+    const next = !elementPickerActive;
+    const pending = getElectronBrowser()?.setElementSelector?.(next);
+    void pending?.then(active => { if (typeof active === "boolean") setElementPickerActive(active); }).catch(() => {});
+  }, [elementPickerActive]);
 
   const navigate = React.useCallback(() => {
     void getElectronBrowser()?.navigate?.(urlInput).catch((error: unknown) => {
@@ -444,6 +482,24 @@ export function BrowserPanelContent({
               />
               <TooltipContent>{t("session_ui.reload")}</TooltipContent>
             </Tooltip>
+            <Tooltip>
+              <TooltipTrigger
+                render={(
+                  <Button
+                    type="button"
+                    variant={elementPickerActive ? "secondary" : "ghost"}
+                    size="icon-sm"
+                    aria-pressed={elementPickerActive}
+                    aria-label={t("session_ui.select_element")}
+                    data-testid="browser-element-picker"
+                    onClick={toggleElementPicker}
+                  >
+                    <MousePointer2 />
+                  </Button>
+                )}
+              />
+              <TooltipContent>{t("session_ui.select_element_hint")}</TooltipContent>
+            </Tooltip>
             <InputGroup className="mx-1 h-7 flex-1 rounded-md">
               <InputGroupInput
                 ref={urlInputRef}
@@ -468,6 +524,7 @@ export function BrowserPanelContent({
                 <Globe />
               </InputGroupAddon>
             </InputGroup>
+            {saveUrl ? <SaveToWorkspaceMenu {...saveUrl} /> : null}
             {tab.siteToolCount > 0 ? (
               <Popover>
                 <PopoverTrigger

@@ -1,6 +1,6 @@
 import { familyLock, withFileLock } from "./file-lock.js";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { ApiError } from "../errors.js";
@@ -8,7 +8,9 @@ import { dataPath } from "./project-data.js";
 
 /** Artifacts are workspace FILES under <datos>/artefactos/<id>/, never a DB table or
  *  localStorage. Same atomic-write discipline as outputs.ts, plus immutable versions:
- *  `Guardar` creates a new version and `Descartar` can go back to the last saved one. */
+ *  a real content change creates a new version and `Descartar` can go back to it.
+ *  Saving byte-identical content does NOT append a version: debounced autosaves were
+ *  filling projects with dozens of identical "vN" entries. */
 
 const ARTIFACT_LIMIT = 40;
 const CONTENT_LIMIT = 300 * 1024;
@@ -40,6 +42,17 @@ const auditSchema = z.object({
   note: z.string().optional(),
 });
 
+const docCommentSchema = z.object({
+  id: z.string(),
+  quote: z.string().max(2_000),
+  blockId: z.string().max(40).optional(),
+  text: z.string().max(8_000),
+  author: z.enum(["agent", "user"]),
+  resolved: z.boolean(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+});
+
 const metadataSchema = z.object({
   workspaceId: z.string(),
   workspaceName: z.string().optional(),
@@ -49,6 +62,22 @@ const metadataSchema = z.object({
   focus: z.string().max(500).optional(),
   format: z.enum(["report", "dashboard", "compact", "table", "deck", "canvas"]).optional(),
   theme: z.string().optional(),
+  /** Native document-viewer state. Changing the theme/zoom is not a content edit:
+   *  it lives in metadata and never creates a version. */
+  viewer: z.object({
+    format: z.enum(["md", "mdx"]).optional(),
+    theme: z.enum(["light", "dark"]).optional(),
+    zoom: z.number().int().min(50).max(200).optional(),
+    wrap: z.boolean().optional(),
+    outline: z.boolean().optional(),
+    scrollTo: z.string().max(200).optional(),
+    mode: z.enum(["preview", "edit"]).optional(),
+    search: z.string().max(300).optional(),
+    fullscreen: z.boolean().optional(),
+  }).optional(),
+  /** Anchored review notes. They are metadata, not document content, so resolving a comment
+   *  never creates a new content version. */
+  comments: z.array(docCommentSchema).max(200).optional(),
 });
 
 export const artifactMetaSchema = z.object({
@@ -117,7 +146,7 @@ export async function listArtifacts(directory: string): Promise<ArtifactMeta[]> 
   return (await readIndex(directory)).sort((left, right) => right.updatedAt - left.updatedAt);
 }
 
-async function writeArtifactUnlocked(directory: string, input: ArtifactInput): Promise<{ meta: ArtifactMeta; created: boolean }> {
+async function writeArtifactUnlocked(directory: string, input: ArtifactInput): Promise<{ meta: ArtifactMeta; created: boolean; changed: boolean }> {
   if (input.id && !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(input.id)) throw failure("El id del artefacto no es válido.");
   const problem = validateContent(input.type, input.content);
   if (problem) throw failure(problem);
@@ -130,10 +159,37 @@ async function writeArtifactUnlocked(directory: string, input: ArtifactInput): P
 
   const id = existing?.id ?? `art-${randomUUID().slice(0, 8)}`;
   const dir = artifactDir(directory, id);
-  await mkdir(join(dir, "versions"), { recursive: true });
-  const now = Date.now();
-  const nextVersion = (existing?.versions.length ?? 0) + 1;
   const extension = contentFile(input.type);
+  const now = Date.now();
+
+  // Autosave may write the same bytes many times. Only a real content change earns a version.
+  if (existing) {
+    const current = await readFile(join(dir, extension), "utf8").catch(async () => {
+      const last = existing.versions.at(-1);
+      return last ? readFile(join(dir, last.contentRef), "utf8").catch(() => null) : null;
+    });
+    if (current === input.content) {
+      const next: ArtifactMeta = {
+        ...existing,
+        title,
+        status: input.status ?? existing.status,
+        sources: input.sources ?? existing.sources,
+        metadata: { ...input.metadata, schemaVersion: 1 },
+      };
+      const metadataChanged = next.title !== existing.title
+        || next.status !== existing.status
+        || JSON.stringify(next.sources) !== JSON.stringify(existing.sources)
+        || JSON.stringify(next.metadata) !== JSON.stringify(existing.metadata);
+      if (!metadataChanged) return { meta: existing, created: false, changed: false };
+      next.updatedAt = now;
+      await writeFile(join(dir, "artifact.json"), JSON.stringify(next, null, 2), { mode: 0o600 });
+      await writeIndex(directory, artifacts.map(entry => entry.id === id ? next : entry));
+      return { meta: next, created: false, changed: false };
+    }
+  }
+
+  await mkdir(join(dir, "versions"), { recursive: true });
+  const nextVersion = (existing?.versions.length ?? 0) + 1;
   const version: z.infer<typeof versionSchema> = {
     id: `v${nextVersion}`,
     createdAt: now,
@@ -149,7 +205,7 @@ async function writeArtifactUnlocked(directory: string, input: ArtifactInput): P
     id,
     type: input.type,
     title,
-    status: input.status ?? "draft",
+    status: input.status ?? existing?.status ?? "draft",
     sources: input.sources ?? existing?.sources ?? [],
     versions: [...(existing?.versions ?? []), version],
     metadata: { ...input.metadata, schemaVersion: 1 },
@@ -158,10 +214,10 @@ async function writeArtifactUnlocked(directory: string, input: ArtifactInput): P
   };
   await writeFile(join(dir, "artifact.json"), JSON.stringify(meta, null, 2), { mode: 0o600 });
   await writeIndex(directory, existing ? artifacts.map(entry => entry.id === id ? meta : entry) : [meta, ...artifacts]);
-  return { meta, created: !existing };
+  return { meta, created: !existing, changed: true };
 }
 
-export async function readArtifact(directory: string, id: string): Promise<{ meta: ArtifactMeta; content: string; truncated: boolean }> {
+async function readArtifactRaw(directory: string, id: string): Promise<{ meta: ArtifactMeta; content: string }> {
   const meta = (await readIndex(directory)).find(entry => entry.id === id);
   if (!meta) throw new ApiError(404, "artifact_not_found", "Ese artefacto no existe.");
   const content = await readFile(join(artifactDir(directory, id), contentFile(meta.type)), "utf8")
@@ -171,7 +227,90 @@ export async function readArtifact(directory: string, id: string): Promise<{ met
       return readFile(join(artifactDir(directory, id), last.contentRef), "utf8").catch(() => null);
     });
   if (content === null) throw new ApiError(409, "artifact_content_missing", "El contenido del artefacto no está (¿se borró a mano?).");
-  return { meta, content: content.slice(0, 60_000), truncated: content.length > 60_000 };
+  return { meta: meta, content: content };
+}
+
+export async function readArtifact(directory: string, id: string): Promise<{ meta: ArtifactMeta; content: string; truncated: boolean }> {
+  const { meta, content } = await readArtifactRaw(directory, id);
+  return { meta: meta, content: content.slice(0, 60_000), truncated: content.length > 60_000 };
+}
+
+/** Full content for exports and server-side transforms; the regular read stays bounded for tools. */
+export async function readArtifactFull(directory: string, id: string): Promise<{ meta: ArtifactMeta; content: string }> {
+  return readArtifactRaw(directory, id);
+}
+
+/** Read–modify–write one artifact under the SAME lock used by UI saves. Without
+ *  it an agent edit and a debounced UI save could read the same version and the
+ *  second write would silently drop the first one. `mutate` receives the full,
+ *  untruncated content and returns the new content (or null to leave it alone). */
+export async function mutateArtifactContent(
+  directory: string,
+  id: string,
+  mutate: (content: string, meta: ArtifactMeta) => string | null,
+  label?: string,
+): Promise<{ meta: ArtifactMeta; changed: boolean }> {
+  return withFileLock(familyLock(directory, "artefactos"), async () => {
+    const { meta, content } = await readArtifactRaw(directory, id);
+    const next = mutate(content, meta);
+    if (next === null) return { meta: meta, changed: false };
+    const result = await writeArtifactUnlocked(directory, {
+      id: meta.id,
+      type: meta.type,
+      title: meta.title,
+      content: next,
+      status: meta.status,
+      sources: meta.sources,
+      metadata: meta.metadata,
+      ...(label ? { label: label } : {}),
+    });
+    return { meta: result.meta, changed: result.changed };
+  });
+}
+
+/** Update only the metadata (viewer settings) under the same family lock used
+ *  by content saves and UI writes. No content version: presentation is not an edit. */
+export async function mutateArtifactMetadata(
+  directory: string,
+  id: string,
+  mutate: (metadata: ArtifactMeta["metadata"]) => ArtifactMeta["metadata"],
+): Promise<ArtifactMeta> {
+  return withFileLock(familyLock(directory, "artefactos"), async () => {
+    const artifacts = await readIndex(directory);
+    const meta = artifacts.find(entry => entry.id === id);
+    if (!meta) throw new ApiError(404, "artifact_not_found", "Ese artefacto no existe.");
+    const next = metadataSchema.parse(mutate(meta.metadata));
+    const updated: ArtifactMeta = { ...meta, metadata: next, updatedAt: Date.now() };
+    await writeFile(join(artifactDir(directory, id), "artifact.json"), JSON.stringify(updated, null, 2), { mode: 0o600 });
+    await writeIndex(directory, artifacts.map(entry => entry.id === id ? updated : entry));
+    return updated;
+  });
+}
+
+/** Update title/status/sources/metadata atomically without creating a content version.
+ *  Rename, archive, comments, citations and viewer controls all use this seam. */
+export async function mutateArtifactMeta(
+  directory: string,
+  id: string,
+  mutate: (meta: ArtifactMeta) => ArtifactMeta,
+): Promise<ArtifactMeta> {
+  return withFileLock(familyLock(directory, "artefactos"), async () => {
+    const artifacts = await readIndex(directory);
+    const meta = artifacts.find(entry => entry.id === id);
+    if (!meta) throw new ApiError(404, "artifact_not_found", "Ese artefacto no existe.");
+    const next = artifactMetaSchema.parse({ ...mutate(meta), updatedAt: Date.now() });
+    await writeFile(join(artifactDir(directory, id), "artifact.json"), JSON.stringify(next, null, 2), { mode: 0o600 });
+    await writeIndex(directory, artifacts.map(entry => entry.id === id ? next : entry));
+    return next;
+  });
+}
+
+/** Permanently remove an artifact and every saved version. Callers must ask explicitly. */
+async function deleteArtifactUnlocked(directory: string, id: string): Promise<void> {
+  const artifacts = await readIndex(directory);
+  if (!artifacts.some(entry => entry.id === id)) throw new ApiError(404, "artifact_not_found", "Ese artefacto no existe.");
+  await rm(artifactDir(directory, id), { recursive: true, force: true });
+  await writeIndex(directory, artifacts.filter(entry => entry.id !== id));
 }
 
 /** Revert the working content to a saved version, without losing later versions. */
@@ -190,6 +329,37 @@ async function revertArtifactUnlocked(directory: string, id: string, versionId: 
   return updated;
 }
 
+/** Spreadsheet column label from a zero-based index (0 → A, 25 → Z, 26 → AA). */
+function columnLabel(index: number): string {
+  let label = "";
+  let n = index;
+  do {
+    label = String.fromCharCode(65 + (n % 26)) + label;
+    n = Math.floor(n / 26) - 1;
+  } while (n >= 0);
+  return label;
+}
+
+/** A table output is a JSON array of row objects. The sheet renderer expects
+ *  `{ sheets: [{ id, name, cells }] }`; convert once, deterministically, so the
+ *  artifact opens in the sheet panel with real tabs instead of failing the
+ *  `data` panel-spec validation (`422 invalid_artifact`). */
+export function tableRowsToSheetContent(content: string): string {
+  const rows: unknown = JSON.parse(content);
+  if (!Array.isArray(rows)) throw new ApiError(422, "invalid_artifact", "La tabla necesita filas JSON para volverse hoja.");
+  const objects = rows.filter(row => typeof row === "object" && row !== null) as Array<Record<string, unknown>>;
+  const keys = objects.length ? Object.keys(objects[0]) : [];
+  const cells: Record<string, { value: string }> = {};
+  keys.forEach((key, column) => { cells[`${columnLabel(column)}1`] = { value: key }; });
+  objects.forEach((row, rowIndex) => {
+    keys.forEach((key, column) => {
+      const value = row[key];
+      cells[`${columnLabel(column)}${rowIndex + 2}`] = { value: value === null || value === undefined ? "" : String(value) };
+    });
+  });
+  return JSON.stringify({ sheets: [{ id: "sheet-1", name: "Datos", cells }] });
+}
+
 /** Create an artifact from a mini-Studio output: no copy of audit logic, no client trust. */
 export async function createArtifactFromOutput(
   directory: string,
@@ -199,19 +369,21 @@ export async function createArtifactFromOutput(
   content: string,
   audit: { total: number; valid: number; invalid: Array<{ sourceId: string; chunk: number; reason: string }>; note?: string },
 ): Promise<{ meta: ArtifactMeta; created: boolean }> {
-  const type: ArtifactType = output.kind === "report" || output.kind === "mindmap" ? "doc" : "data";
+  const type: ArtifactType = output.kind === "report" || output.kind === "mindmap" ? "doc" : output.kind === "table" ? "sheet" : "data";
+  // A table output becomes a sheet artifact with converted cells; other kinds keep their content.
+  const artifactContent = type === "sheet" ? tableRowsToSheetContent(content) : content;
   // Opening the same output again reuses its artifact (a new version only when the content
   // changed). Creating one per click filled the project's 40-artifact limit for good.
   const existing = (await listArtifacts(directory)).find(entry => entry.metadata.outputRef?.appId === appId && entry.metadata.outputRef?.outputId === output.id && entry.type === type);
   if (existing) {
     const current = await readArtifact(directory, existing.id).catch(() => null);
-    if (current && current.content === content) return { meta: existing, created: false };
+    if (current && current.content === artifactContent) return { meta: existing, created: false };
   }
   return writeArtifact(directory, {
     ...(existing ? { id: existing.id } : {}),
     type,
     title: output.title,
-    content,
+    content: artifactContent,
     status: "draft",
     sources: [
       ...output.fromSources.map(sourceId => ({ kind: "source" as const, id: sourceId, label: sourceId })),
@@ -232,3 +404,6 @@ export const writeArtifact = (...args: Parameters<typeof writeArtifactUnlocked>)
 
 /** Serialized with every other write to this project's artefactos index (see file-lock.ts). */
 export const revertArtifact = (...args: Parameters<typeof revertArtifactUnlocked>) => withFileLock(familyLock(args[0], "artefactos"), () => revertArtifactUnlocked(...args));
+
+/** Serialized with every other write to this project's artefactos index (see file-lock.ts). */
+export const deleteArtifact = (...args: Parameters<typeof deleteArtifactUnlocked>) => withFileLock(familyLock(args[0], "artefactos"), () => deleteArtifactUnlocked(...args));

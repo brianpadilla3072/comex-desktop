@@ -8,6 +8,11 @@ import {
   type SessionTitleMarqueeState,
 } from "./session-title-marquee";
 
+/** Sessions dispatched by the scheduler are titled «Tarea programada: <name>» (scheduler.ts). */
+export function isScheduledTaskRunTitle(title: string | null | undefined): boolean {
+  return !!title?.startsWith("Tarea programada:");
+}
+
 type SessionTitleProps = {
   intent: SessionTitleIntent;
   title: string;
