@@ -33,10 +33,26 @@ export async function stageComexArtifacts(source, version, target, destination) 
   const staged = new Set();
   const stagedManifests = [];
   for (const platformTarget of targets) {
+<<<<<<< ours
     const manifest = manifests[platformTarget];
     const stagedManifest = manifestsForVersion[platformTarget];
     if (!manifest || !stagedManifest) throw new Error(`Unsupported release target: ${platformTarget}`);
     const raw = await readFile(path.join(source, manifest), "utf8");
+=======
+    const stagedManifest = manifestsForVersion[platformTarget];
+    if (!stagedManifest) throw new Error(`Unsupported release target: ${platformTarget}`);
+    // Build jobs stage from dist-electron (builder names: latest*.yml); the publish
+    // recheck stages again from the already-renamed release-assets (dev*.yml).
+    let manifest = stagedManifest;
+    let raw;
+    try {
+      raw = await readFile(path.join(source, manifest), "utf8");
+    } catch (error) {
+      if (error?.code !== "ENOENT" || manifest === manifests[platformTarget]) throw error;
+      manifest = manifests[platformTarget];
+      raw = await readFile(path.join(source, manifest), "utf8");
+    }
+>>>>>>> theirs
     const manifestVersion = /^version:\s*['"]?([\d.]+(?:-dev\.\d+)?)['"]?\s*$/m.exec(raw)?.[1];
     if (manifestVersion !== version) throw new Error(`${manifest}: release version does not match ${version}.`);
     const files = parseRecoveryManifest(raw);

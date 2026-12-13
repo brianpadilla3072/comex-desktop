@@ -87,6 +87,17 @@ test("stages a dev-channel Linux build from dev-linux.yml by exact version", asy
   const staged = await stageComexArtifacts(source, version, "linux", destination);
   assert.deepEqual(staged.sort(), ["dev-linux.yml", file].sort());
   assert.deepEqual(await readFile(path.join(destination, file)), bytes);
+<<<<<<< ours
+=======
+  // The publish recheck stages again from the already-renamed channel names.
+  const recheckSource = path.join(root, "recheck-source");
+  const recheckDestination = path.join(root, "rechecked");
+  await mkdir(recheckSource);
+  await writeFile(path.join(recheckSource, file), bytes);
+  await writeFile(path.join(recheckSource, "dev-linux.yml"), await readFile(path.join(destination, "dev-linux.yml")));
+  const restaged = await stageComexArtifacts(recheckSource, version, "linux", recheckDestination);
+  assert.deepEqual(restaged.sort(), ["dev-linux.yml", file].sort());
+>>>>>>> theirs
 });
 
 test("stages both complete platforms together", async (t) => {
