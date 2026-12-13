@@ -107,13 +107,15 @@ jobs:
           bun-version: '1.3.10'
       - name: Validate pack
         run: python pack/scripts/validar.py
-      - name: Verify updater and release validation
-        run: node --test apps/desktop/electron/updater.test.mjs scripts/release/comex-artifacts.test.mjs
       - uses: pnpm/action-setup@v4
         with:
           version: '11.4.0'
       - name: Install verification dependencies
         run: pnpm --filter @openwork/desktop... --filter @openwork/app... --filter openwork-server... install --frozen-lockfile
+      # The updater modules import installed workspace dependencies (e.g. zod),
+      # so this verification must run after the install step below.
+      - name: Verify updater and release validation
+        run: node --test apps/desktop/electron/updater.test.mjs scripts/release/comex-artifacts.test.mjs
       - name: Build compiled workspace packages for the packaged app
         run: pnpm --filter @openwork/features build && pnpm --filter @openwork/types build && pnpm --filter @openwork/workbook build
       - name: Verify packaged main process imports compiled workspace packages
