@@ -1,0 +1,49 @@
+{
+  "usage": {
+    "usage": {
+      "rolling": { "status": "ok", "percent": 30, "resetsAt": "2026-11-21T15:00:00.000Z" },
+      "weekly": { "status": "rate-limited", "percent": 100, "resetsAt": "2026-11-23T00:00:00.000Z" },
+      "monthly": { "status": "ok", "percent": 50, "resetsAt": "2026-12-01T00:00:00.000Z" }
+    }
+  },
+  "models": {
+    "object": "list",
+    "data": [
+      {
+        "id": "hy4",
+        "name": "Hy4",
+        "type": "chat",
+        "limit": { "context": 1048576 },
+        "cost": { "text": { "input": { "price": 0.834, "cache": { "read": 0.042 } }, "output": { "price": 2.501 } } },
+        "go": { "monthly_usage": { "go": 60, "go-plus": 240, "go-teams": 65 } }
+      },
+      {
+        "id": "hy4-flash",
+        "name": "Hy4 flash",
+        "type": "chat",
+        "cost": { "text": { "input": { "price": 0.07 }, "output": { "price": 0.281 } } },
+        "go": { "monthly_usage": { "go": 100, "go-plus": 200, "go-teams": 105 } }
+      },
+      {
+        "id": "beam-contributor",
+        "name": "Beam Contributor",
+        "type": "chat",
+        "cost": { "text": { "input": { "price": 0 }, "output": { "price": 0 } } },
+        "go": { "monthly_usage": null }
+      },
+      {
+        "id": "jev-1.14",
+        "name": "Jev 1.14",
+        "type": "decision",
+        "cost": { "text": { "input": { "price": 0.042 }, "output": { "price": 0 } } },
+        "go": { "monthly_usage": { "go": 10, "go-plus": 40, "go-teams": 15 } }
+      }
+    ]
+  },
+  "invalidUsage": { "usage": { "rolling": { "status": "ok" } } },
+  "expiredKeyBody": { "error": { "type": "authentication_error", "code": "api_key_expired", "message": "This API key has expired." } },
+  "expectedWindows": ["rolling", "weekly", "monthly"],
+  "expectedModelIds": ["hy4", "hy4-flash", "beam-contributor", "jev-1.14"],
+  "expectedHy4ReferenceCost": 1.45925,
+  "expectedHy4Monthly": { "go": 60, "goPlus": 240, "goTeams": 65 }
+}

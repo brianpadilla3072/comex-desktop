@@ -22,10 +22,20 @@ function anchorFor(text: string) {
     .replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 120) || "seccion";
 }
 
-/** Headings with 1-based line numbers, for the viewer outline and doc_read. */
+/** Headings with 1-based line numbers, for the viewer outline and doc_read.
+ *  A `#` inside a fenced code block is sample source, not a section: a book
+ *  that shows its own template must not list those lines as chapters. */
 export function docOutline(content: string): DocHeading[] {
   const headings: DocHeading[] = [];
+  let fence: string | null = null;
   content.split(/\r?\n/).forEach((line, index) => {
+    const marker = /^(`{3,}|~{3,})/.exec(line.trimStart())?.[1]?.[0] ?? null;
+    if (marker) {
+      if (fence === null) fence = marker;
+      else if (fence === marker) fence = null;
+      return;
+    }
+    if (fence) return;
     const match = HEADING.exec(line.trim());
     if (!match) return;
     const text = match[2].trim();
@@ -63,7 +73,7 @@ function findHeading(content: string, wanted: string): { index: number; level: n
     const text = match[2].trim().toLocaleLowerCase();
     return text === needle || text.includes(needle);
   });
-  if (index < 0) throw new ApiError(404, "doc_heading_not_found", `No hay un título que coincida con "${wanted}". Usá specialist_doc_read con outline=true para ver los títulos.`);
+  if (index < 0) throw new ApiError(404, "doc_heading_not_found", `No hay un título que coincida con "${wanted}". Usa specialist_doc_read con outline=true para ver los títulos.`);
   return { index, level: HEADING.exec(lines[index].trim())![1].length };
 }
 

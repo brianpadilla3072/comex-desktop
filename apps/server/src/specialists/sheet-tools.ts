@@ -126,7 +126,7 @@ export const SHEET_TOOL_SCHEMAS = {
 type SheetInput = Record<string, unknown>;
 
 function requireSheetMeta(meta: { type: string }) {
-  if (meta.type !== "sheet") throw new ApiError(422, "not_a_sheet", "Ese artefacto no es una hoja de cálculo; usá specialist_sheet_list para encontrar una.");
+  if (meta.type !== "sheet") throw new ApiError(422, "not_a_sheet", "Ese artefacto no es una hoja de cálculo; usa specialist_sheet_list para encontrar una.");
 }
 
 async function changeSheet(
@@ -142,7 +142,7 @@ async function changeSheet(
     return serializeSheetDocument(details.document);
   }, label);
   const applied = details as OperationResult | null;
-  if (!applied) throw new ApiError(409, "sheet_not_changed", "La hoja no cambió; revisá el rango o las celdas indicadas.");
+  if (!applied) throw new ApiError(409, "sheet_not_changed", "La hoja no cambió; revisa el rango o las celdas indicadas.");
   return {
     artifactId: id,
     changed: applied.changed,
@@ -172,7 +172,7 @@ export async function runSheetTool(directory: string, name: SheetToolName, rawIn
         updatedAt: artifact.updatedAt,
         workspaceId: artifact.metadata.workspaceId,
       }));
-      return { sheets: sheets, note: sheets.length ? "Usá specialist_sheet_read con un id para ver pestañas y celdas." : "Todavía no hay hojas; podés crear una con specialist_sheet_create o generar una salida table con specialist_output_generate." };
+      return { sheets: sheets, note: sheets.length ? "Usa specialist_sheet_read con un id para ver pestañas y celdas." : "Todavía no hay hojas; puedes crear una con specialist_sheet_create o generar una salida table con specialist_output_generate." };
     }
     case "specialist_sheet_create": {
       const title = input.title as string;
@@ -193,7 +193,7 @@ export async function runSheetTool(directory: string, name: SheetToolName, rawIn
     case "specialist_sheet_read": {
       const artifact = await readArtifact(directory, id);
       requireSheetMeta(artifact.meta);
-      if (artifact.truncated) throw new ApiError(422, "sheet_too_big", "La hoja supera el límite de lectura; usá specialist_sheet_export con un rango.");
+      if (artifact.truncated) throw new ApiError(422, "sheet_too_big", "La hoja supera el límite de lectura; usa specialist_sheet_export con un rango.");
       const document = parseSheetDocument(artifact.content);
       return {
         artifactId: id,
@@ -266,7 +266,7 @@ export async function runSheetTool(directory: string, name: SheetToolName, rawIn
         range: input.range as string | undefined,
         computed: input.computed as boolean,
       });
-      return { artifactId: id, ...exported, note: "Si querés un archivo .csv, guardá este texto con tu herramienta de archivos." };
+      return { artifactId: id, ...exported, note: "Si quieres un archivo .csv, guarda este texto con tu herramienta de archivos." };
     }
     case "specialist_sheet_import": {
       const saved = await changeSheet(directory, id, "Importación del agente", document => importRows(document, {
@@ -289,7 +289,7 @@ export async function runSheetTool(directory: string, name: SheetToolName, rawIn
     case "specialist_sheet_versions": {
       const action = input.action as "list" | "revert";
       const versionId = input.versionId;
-      if (action === "revert" && (typeof versionId !== "string" || !versionId)) throw new ApiError(422, "sheet_version_required", "Indicá versionId con action=revert.");
+      if (action === "revert" && (typeof versionId !== "string" || !versionId)) throw new ApiError(422, "sheet_version_required", "Indica versionId con action=revert.");
       const artifact = await readArtifact(directory, id);
       requireSheetMeta(artifact.meta);
       if (action === "list") return {

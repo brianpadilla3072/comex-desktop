@@ -67,7 +67,8 @@ describe("session reference pill", () => {
     expect(instruction.text).toContain("ses_login");
     expect(instruction.text).toContain("not accessible");
     // A summary or a default read is partial; the hint says how to reach earlier messages.
-    expect(instruction.text).toContain('"from": "start"');
+    expect(instruction.text).toContain("totalMessages");
+    expect(instruction.text).toContain("windows of 100");
     expect(instruction.text).toContain("session.search");
   });
 

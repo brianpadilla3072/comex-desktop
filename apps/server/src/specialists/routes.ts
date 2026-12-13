@@ -734,7 +734,7 @@ export function registerSpecialistRoutes(options: {
     requireArtifacts();
     const format = ctx.url.searchParams.get("format");
     if (format !== "md" && format !== "mdx" && format !== "html" && format !== "docx" && format !== "pdf") {
-      throw new ApiError(422, "invalid_artifact_export", "Elegí md, mdx, html, docx o pdf.");
+      throw new ApiError(422, "invalid_artifact_export", "Elige md, mdx, html, docx o pdf.");
     }
     for (const target of await datasetWorkspaces(ctx.params.id, ctx.url.searchParams.get("workspace"))) {
       const found = (await listArtifacts(target.workspacePath)).find(entry => entry.id === ctx.params.artifactId);

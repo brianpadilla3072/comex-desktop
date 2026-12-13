@@ -3,6 +3,7 @@ import type { MemoryScope, MemorySnapshot } from "@openwork/types/scoped-memory"
 import type { TaskState, GoalInput } from "@openwork/types/task-continuity";
 import type { PermissionProfileInput, PermissionModesSnapshot } from "@openwork/types/permission-modes";
 import type { GuideObservation, GuideSnapshot } from "@openwork/types/model-guide";
+import type { GoSubscriptionSnapshot } from "./go-subscription";
 import { z } from "zod";
 import { designChatsSchema, designDeleteResponseSchema, designDetailSchema, designListSchema, designResponseSchema, designWriteResponseSchema, type DesignCreateInput, type DesignPageInput, type DesignPagePatchInput, type DesignPatchInput } from "./designs";
 import { projectContextChangeSchema, projectContextListingSchema, projectDetailSchema, projectInstructionsSchema, projectListSchema, projectMemorySchema, projectPatchResponseSchema, projectTaskInputSchema, projectTaskListSchema, projectTaskSavedSchema, type ProjectPatchInput, type ProjectTaskInput } from "./projects";
@@ -641,6 +642,57 @@ export type OpenworkWorkspaceFileContent = {
   content: string;
   bytes: number;
   updatedAt: number;
+};
+
+type VideoProjectBeat = {
+  id: string;
+  time: number;
+  duration?: number;
+  text?: string;
+  scene?: string;
+  motion?: string;
+  transition?: string;
+  voice?: { line?: string; audio?: string; gainDb?: number };
+  sfx?: Array<{ label?: string; asset?: string; at?: number; gainDb?: number }>;
+};
+
+export type VideoProjectSummary = {
+  slug: string;
+  /** Título legible: project.json, o el primer encabezado del README, estilo, brief o storyboard. */
+  title?: string | null;
+  /** `video-projects/<slug>/project.json`: who asked for this video and what it is called. */
+  project?: {
+    title?: string;
+    sessionId?: string;
+    workspaceId?: string;
+    createdAt?: string;
+    [key: string]: unknown;
+  } | null;
+  style: {
+    palette?: string[];
+    typography?: { display?: string; body?: string };
+    format?: { aspect?: string; fps?: number; resolution?: number[] };
+    motion?: { cutsPerMinute?: number; transitions?: string[] };
+    attention?: { hookSeconds?: number };
+    options?: { voice?: boolean; captions?: boolean; lowerThird?: boolean; sfx?: boolean };
+    [key: string]: unknown;
+  } | null;
+  cue: {
+    meta?: { durationSeconds?: number; fps?: number; aspect?: string };
+    beats?: VideoProjectBeat[];
+    captions?: Array<{ from: number; to: number; text: string }>;
+    lowerThird?: { name: string; title?: string };
+    [key: string]: unknown;
+  } | null;
+  approvals: { gates?: Record<string, { status?: string; at?: string }> } | null;
+  report: { checks?: Array<{ name: string; ok: boolean; detail: string; blocker?: boolean }>; blockers?: string[] } | null;
+  hasStoryboard: boolean;
+  hasStill: boolean;
+  hasFinal: boolean;
+  /** Fecha del archivo más nuevo del proyecto, en milisegundos. */
+  updatedAt?: number | null;
+  /** Qué se tocó último: Render, Stills, QA, Guion, Opciones o Pedido. */
+  lastActivity?: string | null;
 };
 
 export type OpenworkWorkspaceFileWriteResult = {
@@ -2862,6 +2914,7 @@ export function createOpenworkServerClient(options: { baseUrl: string; token?: s
     getModelGuide: (scope: string) => requestJson<GuideSnapshot>(baseUrl, `/model-guide?scope=${encodeURIComponent(scope)}`, { token, hostToken }),
     discoverModels: (scope: string, models: GuideObservation[]) => requestJson<GuideSnapshot>(baseUrl, "/model-guide/discover", { token, hostToken, method: "POST", body: { scope, models } }),
     refreshModelGuide: (scope: string) => requestJson<GuideSnapshot>(baseUrl, `/model-guide/refresh?scope=${encodeURIComponent(scope)}`, { token, hostToken, method: "POST", body: {}, timeoutMs: 15_000 }),
+    getGoSubscription: (refresh = false) => requestJson<GoSubscriptionSnapshot>(baseUrl, `/go-subscription${refresh ? "?refresh=1" : ""}`, { token, hostToken, timeoutMs: 15_000 }),
     getTaskContinuity: (workspaceId: string, sessionId: string) => requestJson<TaskState>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/tasks/${encodeURIComponent(sessionId)}`, { token, hostToken }),
     updateTaskGoal: (workspaceId: string, sessionId: string, body: { revision: number; action: "start" | "pause" | "resume"; goal?: GoalInput }) => requestJson<TaskState>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/tasks/${encodeURIComponent(sessionId)}`, { token, hostToken, method: "PUT", body, timeoutMs: 60_000 }),
     listTaskWorktrees: (workspaceId: string, sessionId: string) => requestJson<{ items: { path: string; head: string; locked: boolean }[] }>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/tasks/${encodeURIComponent(sessionId)}/worktrees`, { token, hostToken, timeoutMs: 30_000 }),
@@ -2876,7 +2929,8 @@ export function createOpenworkServerClient(options: { baseUrl: string; token?: s
     // Gated server writes waiting for someone with owner access (host token or a paired device).
     listApprovals: async () => pendingApprovalsSchema.parse(await requestJson<unknown>(baseUrl, "/approvals", { token, hostToken, timeoutMs: timeouts.status })),
     respondApproval: async (id: string, reply: "allow" | "deny") => approvalReplySchema.parse(await requestJson<unknown>(baseUrl, `/approvals/${encodeURIComponent(id)}`, { token, hostToken, method: "POST", body: { reply }, timeoutMs: timeouts.status })),
-    getComexFeatures: () => requestJson<{ enabled: boolean; comexArtifacts?: boolean; taskContinuity?: boolean; comexModelGuide?: boolean; comexSpanishLocale?: boolean; comexScopedMemory?: boolean; comexChatCommands?: boolean; comexContinuity?: boolean; comexGitWorkspace?: boolean; openworkPromotions?: boolean; conversationNavigator?: boolean; agentActivityMap?: boolean; agentEcosystem?: boolean; webNotifications?: boolean; commandCenter?: boolean; taskIsolationReview?: boolean; resultsInbox?: boolean; startupScreenPolish?: boolean; activityAnimationsToggle?: boolean; paletteSettingSearch?: boolean; projectsExperience?: boolean; designStudio?: boolean; externalDelegates?: boolean }>(baseUrl, "/comex/features", { token, hostToken }),
+    getComexFeatures: () => requestJson<{ enabled: boolean; comexArtifacts?: boolean; taskContinuity?: boolean; comexModelGuide?: boolean; comexSpanishLocale?: boolean; comexScopedMemory?: boolean; comexChatCommands?: boolean; comexContinuity?: boolean; comexGitWorkspace?: boolean; openworkPromotions?: boolean; conversationNavigator?: boolean; agentActivityMap?: boolean; agentEcosystem?: boolean; webNotifications?: boolean; commandCenter?: boolean; taskIsolationReview?: boolean; resultsInbox?: boolean; startupScreenPolish?: boolean; activityAnimationsToggle?: boolean; paletteSettingSearch?: boolean; projectsExperience?: boolean; designStudio?: boolean; externalDelegates?: boolean; taskSound?: boolean; videoStudio?: boolean }>(baseUrl, "/comex/features", { token, hostToken }),
+    getVideoProjects: (workspaceId: string) => requestJson<{ projects: VideoProjectSummary[] }>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/video/projects`, { token, hostToken }),
     /** Owner access: who decides about external agent CLIs (docs/features/external-delegates). */
     getDelegateSettings: async () => delegateSettingsSchema.parse(await requestJson<unknown>(baseUrl, "/delegates/settings", { token, hostToken, timeoutMs: timeouts.config })),
     setDelegateSettings: async (decider: "person" | "orchestrator") => delegateSettingsSchema.parse(await requestJson<unknown>(baseUrl, "/delegates/settings", { token, hostToken, method: "PUT", body: { decider }, timeoutMs: timeouts.config })),

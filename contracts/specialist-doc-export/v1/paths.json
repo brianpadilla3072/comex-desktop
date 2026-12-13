@@ -1,0 +1,283 @@
+{
+  "schemaVersion": 1,
+  "module": "paths",
+  "cases": [
+    {
+      "name": "save-valid",
+      "input": {
+        "operation": "save",
+        "path": "informe.pdf"
+      },
+      "expected": {
+        "status": "ok",
+        "path": "informe.pdf"
+      }
+    },
+    {
+      "name": "save-nested",
+      "input": {
+        "operation": "save",
+        "path": "./docs/informe.md"
+      },
+      "expected": {
+        "status": "ok",
+        "path": "docs/informe.md"
+      }
+    },
+    {
+      "name": "save-windows-separator",
+      "input": {
+        "operation": "save",
+        "path": "docs\\informe.md"
+      },
+      "expected": {
+        "status": "ok",
+        "path": "docs/informe.md"
+      }
+    },
+    {
+      "name": "save-empty",
+      "input": {
+        "operation": "save",
+        "path": ""
+      },
+      "expected": {
+        "status": 422,
+        "code": "invalid_doc_export_path",
+        "message": "La ruta de exportación debe ser relativa al proyecto, sin .. ni .opencode/."
+      }
+    },
+    {
+      "name": "save-dot-only",
+      "input": {
+        "operation": "save",
+        "path": "./"
+      },
+      "expected": {
+        "status": 422,
+        "code": "invalid_doc_export_path",
+        "message": "La ruta de exportación debe ser relativa al proyecto, sin .. ni .opencode/."
+      }
+    },
+    {
+      "name": "save-absolute",
+      "input": {
+        "operation": "save",
+        "path": "/etc/escape.pdf"
+      },
+      "expected": {
+        "status": 422,
+        "code": "invalid_doc_export_path",
+        "message": "La ruta de exportación debe ser relativa al proyecto, sin .. ni .opencode/."
+      }
+    },
+    {
+      "name": "save-parent",
+      "input": {
+        "operation": "save",
+        "path": "../escape.pdf"
+      },
+      "expected": {
+        "status": 422,
+        "code": "invalid_doc_export_path",
+        "message": "La ruta de exportación debe ser relativa al proyecto, sin .. ni .opencode/."
+      }
+    },
+    {
+      "name": "save-inner-parent",
+      "input": {
+        "operation": "save",
+        "path": "docs/../escape.pdf"
+      },
+      "expected": {
+        "status": 422,
+        "code": "invalid_doc_export_path",
+        "message": "La ruta de exportación debe ser relativa al proyecto, sin .. ni .opencode/."
+      }
+    },
+    {
+      "name": "save-hidden-config",
+      "input": {
+        "operation": "save",
+        "path": ".opencode/config.json"
+      },
+      "expected": {
+        "status": 422,
+        "code": "invalid_doc_export_path",
+        "message": "La ruta de exportación debe ser relativa al proyecto, sin .. ni .opencode/."
+      }
+    },
+    {
+      "name": "save-double-dot-name",
+      "input": {
+        "operation": "save",
+        "path": "informe..md"
+      },
+      "expected": {
+        "status": 422,
+        "code": "invalid_doc_export_path",
+        "message": "La ruta de exportación debe ser relativa al proyecto, sin .. ni .opencode/."
+      }
+    },
+    {
+      "name": "import-path-valid",
+      "input": {
+        "operation": "import-path",
+        "path": "notes.md"
+      },
+      "expected": {
+        "status": "ok"
+      }
+    },
+    {
+      "name": "import-path-empty",
+      "input": {
+        "operation": "import-path",
+        "path": ""
+      },
+      "expected": {
+        "status": 422,
+        "code": "invalid_doc_import_path",
+        "message": "La ruta de importación debe ser relativa al proyecto, sin .. ni .opencode/."
+      }
+    },
+    {
+      "name": "import-path-absolute",
+      "input": {
+        "operation": "import-path",
+        "path": "/etc/escape.md"
+      },
+      "expected": {
+        "status": 422,
+        "code": "invalid_doc_import_path",
+        "message": "La ruta de importación debe ser relativa al proyecto, sin .. ni .opencode/."
+      }
+    },
+    {
+      "name": "import-path-parent",
+      "input": {
+        "operation": "import-path",
+        "path": "../escape.md"
+      },
+      "expected": {
+        "status": 422,
+        "code": "invalid_doc_import_path",
+        "message": "La ruta de importación debe ser relativa al proyecto, sin .. ni .opencode/."
+      }
+    },
+    {
+      "name": "import-path-hidden",
+      "input": {
+        "operation": "import-path",
+        "path": ".opencode/x.md"
+      },
+      "expected": {
+        "status": 422,
+        "code": "invalid_doc_import_path",
+        "message": "La ruta de importación debe ser relativa al proyecto, sin .. ni .opencode/."
+      }
+    },
+    {
+      "name": "import-md",
+      "input": {
+        "operation": "import-extension",
+        "path": "notes.md"
+      },
+      "expected": {
+        "status": "ok",
+        "extension": "md"
+      }
+    },
+    {
+      "name": "import-mdx",
+      "input": {
+        "operation": "import-extension",
+        "path": "notes.mdx"
+      },
+      "expected": {
+        "status": "ok",
+        "extension": "mdx"
+      }
+    },
+    {
+      "name": "import-txt",
+      "input": {
+        "operation": "import-extension",
+        "path": "notes.txt"
+      },
+      "expected": {
+        "status": "ok",
+        "extension": "md"
+      }
+    },
+    {
+      "name": "import-html",
+      "input": {
+        "operation": "import-extension",
+        "path": "page.html"
+      },
+      "expected": {
+        "status": "ok",
+        "extension": "md"
+      }
+    },
+    {
+      "name": "import-htm",
+      "input": {
+        "operation": "import-extension",
+        "path": "page.htm"
+      },
+      "expected": {
+        "status": "ok",
+        "extension": "md"
+      }
+    },
+    {
+      "name": "import-png",
+      "input": {
+        "operation": "import-extension",
+        "path": "image.png"
+      },
+      "expected": {
+        "status": 422,
+        "code": "invalid_doc_import_format",
+        "message": "Importa un archivo .md, .mdx, .txt o .html; Word/PDF requieren convertirlo antes."
+      }
+    },
+    {
+      "name": "import-uppercase",
+      "input": {
+        "operation": "import-extension",
+        "path": "NOTES.MD"
+      },
+      "expected": {
+        "status": "ok",
+        "extension": "md"
+      }
+    },
+    {
+      "name": "import-size-exact",
+      "input": {
+        "operation": "import-size",
+        "path": "exact.md",
+        "bytes": 307200
+      },
+      "expected": {
+        "status": "ok"
+      }
+    },
+    {
+      "name": "import-size-too-big",
+      "input": {
+        "operation": "import-size",
+        "path": "big.md",
+        "bytes": 307201
+      },
+      "expected": {
+        "status": 422,
+        "code": "doc_import_too_big",
+        "message": "El archivo supera 300 KB."
+      }
+    }
+  ]
+}

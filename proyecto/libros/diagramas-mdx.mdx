@@ -1,0 +1,58 @@
+---
+title: "Diagramas en MDX — prueba del editor"
+author: "Proyectos"
+language: es
+---
+# Capítulo 1. Diagramas interpretados
+
+Este documento prueba que un mismo MDX se interpreta en la vista, se edita en
+bloques y se exporta a PDF y DOCX sin ejecutar código del documento.
+
+## Mermaid: bloque de texto, SVG estático
+
+```mermaid
+graph LR
+  A[Ingesta] --> B[Vectorización]
+  B --> C[Índice]
+  C --> D[Consulta]
+```
+
+<Mermaid code="graph TD&#10;  A[Cliente] --> B[API]&#10;  B --> C[Base de datos]" caption="Flujo de una petición" />
+
+## D2: bloque de texto, estático
+
+```d2
+entrada -> validador: petición
+validador -> store: registro
+store -> salida: respuesta
+```
+
+<D2 code="a -> b: enlace&#10;b -> c: fin" caption="Cadena mínima D2" />
+
+## React Flow: componente JSX interactivo
+
+<FlowDiagram
+  nodes='[{"id":"1","label":"Ingesta","x":0,"y":0,"kind":"input"},{"id":"2","label":"Embeddings","x":240,"y":0},{"id":"3","label":"Respuesta","x":480,"y":0,"kind":"output"}]'
+  edges='[{"from":"1","to":"2","label":"tokens"},{"from":"2","to":"3","label":"similitud"}]'
+  caption="Pipeline RAG"
+/>
+
+## Excalidraw: pizarra de solo lectura
+
+<Whiteboard svg="<svg xmlns='http://www.w3.org/2000/svg' width='320' height='120'><rect width='320' height='120' fill='#fff'/><rect x='20' y='30' width='120' height='60' rx='10' fill='#dbeafe' stroke='#475569'/><text x='40' y='65'>Idea</text><rect x='180' y='30' width='120' height='60' rx='10' fill='#dcfce7' stroke='#475569'/><text x='200' y='65'>Libro</text></svg>" caption="Del boceto al libro" />
+
+## Componentes desconocidos
+
+<Nota>El texto del componente se conserva, pero el componente no se ejecuta.</Nota>
+
+<div style="page-break-after: always"></div>
+
+# Capítulo 2. Verificación
+
+| Salida | Motor | Resultado |
+| --- | --- | --- |
+| Vista | React + SVG | Interpretada |
+| PDF | Impresión A4 | Maestro @page |
+| DOCX | docx | SVG embebido |
+
+Fin del documento de prueba.

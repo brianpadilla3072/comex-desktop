@@ -26,6 +26,28 @@ async function rejectsCode(promise: Promise<unknown>, code: string) {
   await assert.rejects(promise, (error: unknown) => Reflect.get(error as object, "code") === code);
 }
 
+test("headings inside fenced examples are not part of the outline", async () => {
+  const outline = docOutline("# Manual\n\n```markdown\n# Falso capítulo\n## Falsa sección\n```\n\n# Capítulo real\n");
+  assert.deepEqual(outline.map(entry => entry.text), ["Manual", "Capítulo real"]);
+});
+
+test("book-length documents are readable past the old 60 KB tool cap", async () => {
+  const root = await workspace();
+  try {
+    const filler = "Párrafo de contenido para un libro largo. ".repeat(1_600);
+    const long = `# Libro\n\n${filler}\n\n# Epílogo\n\nÚltima línea del libro.\n`;
+    assert.ok(Buffer.byteLength(long) > 60_000, "el vector debe superar el límite anterior");
+    const created = await runDocTool(root, "specialist_doc_create", { title: "Libro largo", content: long }) as { artifactId: string };
+    const artifact = await readArtifact(root, created.artifactId);
+    assert.equal(artifact.truncated, false);
+    assert.ok(artifact.content.includes("Última línea del libro."));
+    const outline = await runDocTool(root, "specialist_doc_read", { artifactId: created.artifactId, outline: true }) as { outline: Array<{ text: string }> };
+    assert.ok(outline.outline.some(entry => entry.text === "Epílogo"));
+    const found = await runDocTool(root, "specialist_doc_find", { artifactId: created.artifactId, query: "Última línea del libro" }) as { total: number };
+    assert.equal(found.total, 1);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test("doc tools create, list, read with outline and export a real artifact", async () => {
   const root = await workspace();
   try {

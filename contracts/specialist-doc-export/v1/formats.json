@@ -1,0 +1,144 @@
+{
+  "schemaVersion": 1,
+  "module": "formats",
+  "cases": [
+    {
+      "name": "md",
+      "input": {
+        "format": "md"
+      },
+      "expected": {
+        "status": "ok",
+        "format": "md"
+      }
+    },
+    {
+      "name": "mdx",
+      "input": {
+        "format": "mdx"
+      },
+      "expected": {
+        "status": "ok",
+        "format": "mdx"
+      }
+    },
+    {
+      "name": "html",
+      "input": {
+        "format": "html"
+      },
+      "expected": {
+        "status": "ok",
+        "format": "html"
+      }
+    },
+    {
+      "name": "docx",
+      "input": {
+        "format": "docx"
+      },
+      "expected": {
+        "status": "ok",
+        "format": "docx"
+      }
+    },
+    {
+      "name": "pdf",
+      "input": {
+        "format": "pdf"
+      },
+      "expected": {
+        "status": "ok",
+        "format": "pdf"
+      }
+    },
+    {
+      "name": "null",
+      "input": {
+        "format": null
+      },
+      "expected": {
+        "status": 422,
+        "code": "invalid_artifact_export",
+        "message": "Elige md, mdx, html, docx o pdf."
+      }
+    },
+    {
+      "name": "",
+      "input": {
+        "format": ""
+      },
+      "expected": {
+        "status": 422,
+        "code": "invalid_artifact_export",
+        "message": "Elige md, mdx, html, docx o pdf."
+      }
+    },
+    {
+      "name": "txt",
+      "input": {
+        "format": "txt"
+      },
+      "expected": {
+        "status": 422,
+        "code": "invalid_artifact_export",
+        "message": "Elige md, mdx, html, docx o pdf."
+      }
+    },
+    {
+      "name": "DOCX",
+      "input": {
+        "format": "DOCX"
+      },
+      "expected": {
+        "status": 422,
+        "code": "invalid_artifact_export",
+        "message": "Elige md, mdx, html, docx o pdf."
+      }
+    },
+    {
+      "name": "markdown",
+      "input": {
+        "format": "markdown"
+      },
+      "expected": {
+        "status": 422,
+        "code": "invalid_artifact_export",
+        "message": "Elige md, mdx, html, docx o pdf."
+      }
+    },
+    {
+      "name": " html",
+      "input": {
+        "format": " html"
+      },
+      "expected": {
+        "status": 422,
+        "code": "invalid_artifact_export",
+        "message": "Elige md, mdx, html, docx o pdf."
+      }
+    },
+    {
+      "name": "md ",
+      "input": {
+        "format": "md "
+      },
+      "expected": {
+        "status": 422,
+        "code": "invalid_artifact_export",
+        "message": "Elige md, mdx, html, docx o pdf."
+      }
+    },
+    {
+      "name": "pdf\u0000",
+      "input": {
+        "format": "pdf\u0000"
+      },
+      "expected": {
+        "status": 422,
+        "code": "invalid_artifact_export",
+        "message": "Elige md, mdx, html, docx o pdf."
+      }
+    }
+  ]
+}

@@ -55,7 +55,7 @@ test("a reply offers copy and branch, even when the turn ends with a completion 
   const container = await render([user("u1"), answer("a1"), completionMarker("m1"), user("u2"), answer("a2"), completionMarker("m2")])
   const replies = [...container.querySelectorAll('[data-testid="reply-actions"]')]
   expect(replies.length).toBe(2)
-  for (const reply of replies) expect(buttonLabels(reply)).toEqual(["Copy message", "Branch in new chat"])
+  for (const reply of replies) expect(buttonLabels(reply)).toEqual(["Copy message", "Branch in new chat", "Message actions"])
 })
 
 async function openMenu(target: Element | null) {
@@ -69,13 +69,13 @@ async function openMenu(target: Element | null) {
 test("right-clicking a reply offers copy and branch", async () => {
   const container = await render([user("u1"), answer("a1"), completionMarker("m1")])
   const reply = container.querySelector('[data-message-role="assistant"]')
-  expect(await openMenu(reply)).toEqual(["Copy", "Branch in new chat"])
+  expect(await openMenu(reply)).toEqual(["Copy", "Copy reference", "Branch in new chat"])
 })
 
 test("right-clicking a user message offers copy, edit and revert", async () => {
   const container = await render([user("u1"), answer("a1")])
   const bubble = container.querySelector('[data-message-role="user"] [data-slot="context-menu-trigger"]')
-  expect(await openMenu(bubble)).toEqual(["Copy", "Edit message", "Revert"])
+  expect(await openMenu(bubble)).toEqual(["Copy", "Copy reference", "Edit message", "Revert"])
 })
 
 test("a streaming reply opens no empty menu", async () => {
@@ -87,5 +87,5 @@ test("a streaming reply opens no empty menu", async () => {
 test("a user message offers copy, edit and revert", async () => {
   const container = await render([user("u1"), answer("a1")])
   const bubble = container.querySelector('[data-message-role="user"]')
-  expect(buttonLabels(bubble)).toEqual(["Copy message", "Edit message", "Revert"])
+  expect(buttonLabels(bubble)).toEqual(["Copy message", "Edit message", "Revert", "Message actions"])
 })

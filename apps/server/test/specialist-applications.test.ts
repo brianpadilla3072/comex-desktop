@@ -142,10 +142,10 @@ test("invalid skills and oversized pack resources are rejected before a profile 
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("the bundled Comex pack parses as valid native YAML and imports all 4 agents and 21 skills", async () => {
+test("the bundled Comex pack parses as valid native YAML and imports all 8 agents", async () => {
   const pack = await inspectSpecialistPack(builtInComexPack());
-  assert.equal(pack.summary.agents.length, 4);
-  assert.equal(pack.summary.skills.length, 21);
+  assert.equal(pack.summary.agents.length, 8);
+  assert.equal(pack.summary.skills.length, 30);
 });
 
 test("the specialist instructions point to Tavily research only when it is connected", () => {

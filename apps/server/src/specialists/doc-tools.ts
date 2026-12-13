@@ -10,7 +10,7 @@ import {
   readArtifact, readArtifactFull, revertArtifact, writeArtifact, type ArtifactMeta,
 } from "./artifacts.js";
 import { applyDocBlockOperation, docBlocks, formatDocSelection, outputToMarkdown } from "./doc-blocks.js";
-import { exportDoc, readDocImportFile, saveDocExport } from "./doc-export.js";
+import { exportDoc, pdfPageCount, readDocImportFile, saveDocExport } from "./doc-export.js";
 import { docFind, docOutline, docWrite, formatForContent, type DocFormat } from "./doc-model.js";
 import { auditOutputCitations, extractCitations, readOutput } from "./outputs.js";
 import { listSources, readCitation } from "./sources.js";
@@ -152,7 +152,7 @@ type Viewer = NonNullable<ArtifactMeta["metadata"]["viewer"]>;
 type DocToolDeps = { fetch?: typeof externalFetch; lookup?: typeof lookup };
 
 function requireDocMeta(meta: { type: string }) {
-  if (meta.type !== "doc") throw new ApiError(422, "not_a_doc", "Ese artefacto no es un documento; usá specialist_doc_list para encontrar uno.");
+  if (meta.type !== "doc") throw new ApiError(422, "not_a_doc", "Ese artefacto no es un documento; usa specialist_doc_list para encontrar uno.");
 }
 
 function viewerOf(metadata: ArtifactMeta["metadata"]): Viewer { return metadata.viewer ?? {}; }
@@ -247,7 +247,7 @@ export async function runDocTool(directory: string, name: DocToolName, rawInput:
         comments: artifact.metadata.comments?.filter(comment => !comment.resolved).length ?? 0,
         updatedAt: artifact.updatedAt, workspaceId: artifact.metadata.workspaceId,
       }));
-      return { docs, note: docs.length ? "Usá specialist_doc_read o specialist_doc_blocks con un id." : "Todavía no hay documentos; podés crear uno con specialist_doc_create o specialist_doc_import." };
+      return { docs, note: docs.length ? "Usa specialist_doc_read o specialist_doc_blocks con un id." : "Todavía no hay documentos; puedes crear uno con specialist_doc_create o specialist_doc_import." };
     }
     case "specialist_doc_create": {
       const input = docCreateSchema.parse(rawInput);
@@ -258,7 +258,7 @@ export async function runDocTool(directory: string, name: DocToolName, rawInput:
         metadata: { workspaceId: workspaceIdForPath(directory), schemaVersion: 1, viewer: { format } },
         label: "Creado por el agente",
       });
-      return { artifactId: created.meta.id, version: created.meta.versions.at(-1)?.id ?? "", ...summarize(created.meta, content, format), note: "El documento ya está en Artefactos; abrilo desde Resultados o pedí specialist_doc_view." };
+      return { artifactId: created.meta.id, version: created.meta.versions.at(-1)?.id ?? "", ...summarize(created.meta, content, format), note: "El documento ya está en Artefactos; ábrelo desde Resultados o pide specialist_doc_view." };
     }
     case "specialist_doc_read": {
       const input = docReadSchema.parse(rawInput);
@@ -314,7 +314,7 @@ export async function runDocTool(directory: string, name: DocToolName, rawInput:
       const artifact = await readArtifact(directory, input.artifactId);
       requireDocMeta(artifact.meta);
       const matches = docFind(artifact.content, input.query, input.regex, input.limit);
-      return { artifactId: input.artifactId, total: matches.length, matches, note: "Para ir a una línea en el visor, usá specialist_doc_view con scrollTo; para formatear, specialist_doc_format." };
+      return { artifactId: input.artifactId, total: matches.length, matches, note: "Para ir a una línea en el visor, usa specialist_doc_view con scrollTo; para formatear, specialist_doc_format." };
     }
     case "specialist_doc_import": {
       const input = docImportSchema.parse(rawInput);
@@ -324,17 +324,17 @@ export async function runDocTool(directory: string, name: DocToolName, rawInput:
       let sources: ArtifactMeta["sources"] = [];
       let metadata: ArtifactMeta["metadata"] = { workspaceId: workspaceIdForPath(directory), schemaVersion: 1 };
       if (input.sourceKind === "path") {
-        if (!input.path) throw new ApiError(422, "doc_import_path_required", "Indicá path para importar un archivo.");
+        if (!input.path) throw new ApiError(422, "doc_import_path_required", "Indica path para importar un archivo.");
         const imported = await readDocImportFile(directory, input.path);
         content = imported.content; format = input.format ?? imported.format;
         title = input.title?.trim() || input.path.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, "") || title;
       } else if (input.sourceKind === "url") {
-        if (!input.url) throw new ApiError(422, "doc_import_url_required", "Indicá url para importar una página.");
+        if (!input.url) throw new ApiError(422, "doc_import_url_required", "Indica url para importar una página.");
         const imported = await importFromUrl(input.url, deps);
         content = imported.content; format = input.format ?? imported.format;
         title = input.title?.trim() || decodeURIComponent(new URL(input.url).pathname.split("/").filter(Boolean).pop() ?? "Documento web");
       } else {
-        if (!input.outputId) throw new ApiError(422, "doc_import_output_required", "Indicá outputId para importar una salida.");
+        if (!input.outputId) throw new ApiError(422, "doc_import_output_required", "Indica outputId para importar una salida.");
         const output = await readOutput(directory, input.outputId);
         content = outputToMarkdown(output.meta.kind, output.content);
         title = input.title?.trim() || output.meta.title;
@@ -388,10 +388,10 @@ export async function runDocTool(directory: string, name: DocToolName, rawInput:
           comments.push({ id: `com_${randomUUID().slice(0, 8)}`, quote: input.quote, text: input.text, blockId: input.blockId, author: "agent", resolved: false, createdAt: now, updatedAt: now });
         } else {
           const index = comments.findIndex(comment => comment.id === input.commentId);
-          if (index < 0) throw new ApiError(404, "doc_comment_not_found", "Ese comentario no existe; pedí action=list.");
+          if (index < 0) throw new ApiError(404, "doc_comment_not_found", "Ese comentario no existe; pide action=list.");
           if (input.action === "delete") comments.splice(index, 1);
           else if (input.action === "update") {
-            if (!input.text) throw new ApiError(422, "doc_comment_required", "Indicá el nuevo text del comentario.");
+            if (!input.text) throw new ApiError(422, "doc_comment_required", "Indica el nuevo text del comentario.");
             comments[index] = { ...comments[index]!, text: input.text, updatedAt: Date.now() };
           } else if (input.action === "resolve") comments[index] = { ...comments[index]!, resolved: input.resolved ?? true, updatedAt: Date.now() };
         }
@@ -409,7 +409,7 @@ export async function runDocTool(directory: string, name: DocToolName, rawInput:
         return { artifactId: input.artifactId, audit: meta.metadata.audit };
       }
       if (input.action === "insert") {
-        if (!input.sourceId || input.chunk === undefined || !input.query) throw new ApiError(422, "doc_citation_required", "Para insertar indicá sourceId, chunk y query.");
+        if (!input.sourceId || input.chunk === undefined || !input.query) throw new ApiError(422, "doc_citation_required", "Para insertar indica sourceId, chunk y query.");
         const resolved = await readCitation(directory, input.sourceId, input.chunk);
         if (!resolved.ok) throw new ApiError(422, "doc_citation_invalid", resolved.error);
         const saved = await mutateArtifactContent(directory, input.artifactId, (content, meta) => {
@@ -426,7 +426,7 @@ export async function runDocTool(directory: string, name: DocToolName, rawInput:
       const meta = await mutateArtifactMeta(directory, input.artifactId, current => {
         requireDocMeta(current);
         if (input.action === "list") return current;
-        if (!input.sourceId) throw new ApiError(422, "doc_source_required", "Indicá sourceId.");
+        if (!input.sourceId) throw new ApiError(422, "doc_source_required", "Indica sourceId.");
         const sources = current.sources.filter(source => !(source.kind === "source" && source.id === input.sourceId));
         if (input.action === "add") sources.push({ kind: "source", id: input.sourceId, label: input.label ?? input.sourceId! });
         return { ...current, sources };
@@ -439,9 +439,10 @@ export async function runDocTool(directory: string, name: DocToolName, rawInput:
       const artifact = await readArtifactFull(directory, input.artifactId);
       requireDocMeta(artifact.meta);
       const exported = await exportDoc(directory, artifact.meta.title, artifact.content, input.format);
+      const pageCount = input.format === "pdf" ? pdfPageCount(exported.bytes) : undefined;
       if (input.path) {
         const path = await saveDocExport(directory, input.path, exported.bytes);
-        return { artifactId: input.artifactId, format: input.format, path, bytes: exported.bytes.length, note: "Archivo guardado en el proyecto; la persona puede abrirlo o descargarlo." };
+        return { artifactId: input.artifactId, format: input.format, path, bytes: exported.bytes.length, ...(pageCount !== undefined ? { pageCount } : {}), note: "Archivo guardado en el proyecto; la persona puede abrirlo o descargarlo." };
       }
       if (input.format === "docx" || input.format === "pdf") throw new ApiError(422, "doc_export_path_required", "PDF/Word necesitan path para guardar el archivo binario en el proyecto.");
       return { artifactId: input.artifactId, format: input.format, content: exported.bytes.toString("utf8"), note: "Contenido listo para guardar con tu herramienta de archivos." };
@@ -454,7 +455,7 @@ export async function runDocTool(directory: string, name: DocToolName, rawInput:
         artifactId: input.artifactId,
         versions: artifact.meta.versions.map(version => ({ id: version.id, createdAt: version.createdAt, label: version.label ?? "", author: version.author })),
       };
-      if (!input.versionId) throw new ApiError(422, "doc_version_required", "Indicá versionId con action=revert.");
+      if (!input.versionId) throw new ApiError(422, "doc_version_required", "Indica versionId con action=revert.");
       await revertArtifact(directory, input.artifactId, input.versionId);
       return { artifactId: input.artifactId, note: "El contenido volvió a esa versión; no se borraron las posteriores." };
     }
@@ -464,7 +465,7 @@ export async function runDocTool(directory: string, name: DocToolName, rawInput:
       requireDocMeta(artifact.meta);
       const keys = ["theme", "zoom", "wrap", "outline", "scrollTo", "format", "mode", "search", "fullscreen"] as const;
       const changes = keys.filter(key => input[key] !== undefined);
-      if (input.action === "set" && !changes.length) throw new ApiError(422, "doc_view_empty", "Indicá al menos una opción de visor o action=reset.");
+      if (input.action === "set" && !changes.length) throw new ApiError(422, "doc_view_empty", "Indica al menos una opción de visor o action=reset.");
       const meta = await mutateArtifactMetadata(directory, input.artifactId, metadata => {
         const current = viewerOf(metadata);
         return {

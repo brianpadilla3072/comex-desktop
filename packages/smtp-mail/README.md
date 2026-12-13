@@ -17,7 +17,7 @@ Este paquete no se activa solo: hay que registrarlo como servidor MCP local, con
 En OpenWork: **Complementos → MCP → agregar servidor local**, con:
 
 - Comando: `node`
-- Argumentos: ruta absoluta a `index.mjs` de este paquete, por ejemplo
+- Argumentos: ruta absoluta a `index.mjs` de este paquete, por ejemplo  
   `/home/usuario/Proyectos/build agents and skils/comex-desktop/packages/smtp-mail/index.mjs`
 - Entorno:
 

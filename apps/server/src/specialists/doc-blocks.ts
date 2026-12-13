@@ -88,7 +88,7 @@ export function docBlocks(content: string): DocBlock[] {
 
 function blockOf(content: string, id: string): DocBlock {
   const block = docBlocks(content).find(entry => entry.id === id);
-  if (!block) throw new ApiError(404, "doc_block_not_found", `No existe el bloque ${id}. Volvé a listar los bloques antes de editar.`);
+  if (!block) throw new ApiError(404, "doc_block_not_found", `No existe el bloque ${id}. Vuelve a listar los bloques antes de editar.`);
   return block;
 }
 
@@ -134,7 +134,7 @@ export function applyDocBlockOperation(content: string, input: DocBlockInput): {
   if (input.action === "list") return { content, blocks: docBlocks(content) };
   if (input.action === "insert") {
     const text = coerceType(input.content ?? "", input.type, input.level);
-    if (!text.trim()) throw new ApiError(422, "doc_content_required", "Indicá el contenido del bloque nuevo.");
+    if (!text.trim()) throw new ApiError(422, "doc_content_required", "Indica el contenido del bloque nuevo.");
     if (input.position === "before" || input.position === "after") {
       const target = blockOf(content, input.targetBlockId ?? "");
       const at = input.position === "before" ? target.startLine : target.endLine + 1;
@@ -150,7 +150,7 @@ export function applyDocBlockOperation(content: string, input: DocBlockInput): {
   if (input.action === "update") {
     const preservedType = input.type ?? (["heading", "list", "quote", "code", "image", "hr"].includes(source.type) ? source.type : undefined);
     const text = coerceType(input.content ?? source.text, preservedType, input.level ?? source.level);
-    if (!text.trim()) throw new ApiError(422, "doc_content_required", "El bloque actualizado no puede estar vacío; usá delete para borrarlo.");
+    if (!text.trim()) throw new ApiError(422, "doc_content_required", "El bloque actualizado no puede estar vacío; usa delete para borrarlo.");
     const next = replaceLines(content, source.startLine, source.endLine, text.split(/\r?\n/));
     return { content: next, blocks: docBlocks(next) };
   }
@@ -168,7 +168,7 @@ export function applyDocBlockOperation(content: string, input: DocBlockInput): {
   if (input.position === "start") at = 1;
   else if (input.position === "end") at = content.split(/\r?\n/).length + 1;
   else {
-    if (!target) throw new ApiError(422, "doc_block_target_required", "Para mover indicá targetBlockId y position before/after.");
+    if (!target) throw new ApiError(422, "doc_block_target_required", "Para mover indica targetBlockId y position before/after.");
     const removed = source.endLine - source.startLine + 1;
     const targetStart = target.startLine > source.endLine ? target.startLine - removed : target.startLine;
     const targetEnd = target.endLine > source.endLine ? target.endLine - removed : target.endLine;
@@ -182,7 +182,7 @@ export function applyDocBlockOperation(content: string, input: DocBlockInput): {
 export type DocTextStyle = "bold" | "italic" | "strike" | "code" | "link" | "clear";
 
 export function formatDocSelection(content: string, query: string, style: DocTextStyle, url?: string, all = false): { content: string; replaced: number } {
-  if (!query) throw new ApiError(422, "doc_selection_required", "Indicá el texto exacto que querés formatear.");
+  if (!query) throw new ApiError(422, "doc_selection_required", "Indica el texto exacto que quieres formatear.");
   let replaced = 0;
   const wrap = (text: string) => {
     if (style === "bold") return `**${text}**`;
@@ -202,7 +202,7 @@ export function formatDocSelection(content: string, query: string, style: DocTex
     return content.slice(0, index) + wrap(query) + content.slice(index + query.length);
   })();
   if (all) replaced = content.split(query).length - 1;
-  if (!replaced) throw new ApiError(404, "doc_selection_not_found", "Ese texto no aparece en el documento. Usá specialist_doc_find para localizarlo.");
+  if (!replaced) throw new ApiError(404, "doc_selection_not_found", "Ese texto no aparece en el documento. Usa specialist_doc_find para localizarlo.");
   return { content: next, replaced };
 }
 

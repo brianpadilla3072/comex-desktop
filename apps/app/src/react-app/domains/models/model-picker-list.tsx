@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ActionContextMenu } from "@/components/ui/action-context-menu";
 import { OpenWorkMark, ProviderIcon } from "@/react-app/design-system/provider-icon";
+import { GoSubscriptionPanel } from "./go-subscription-panel";
 import { AutoPickerRecovery, useObservedAutoAccessSnapshot } from "@/react-app/domains/cloud/auto-access-ui";
 import { autoNotOffered, autoPickerCopy, autoQuietlyUnavailable, freeAutoSwitchedOff, type AutoPickerState } from "@/app/lib/inference-access";
 import type { MenuAction } from "@/components/ui/action-menu-model";
@@ -204,6 +205,7 @@ function ModelPickerRows({ options: originalOptions, current, query, onQueryChan
       <CommandHeader className={leading ? "flex items-center gap-0" : undefined}>{leading}<CommandInput ref={searchInputRef} autoFocus={autoFocusSearch} aria-label={t("models.search_all_aria")} placeholder={t("models.search_short")} className="h-8 text-base sm:text-base md:text-base lg:text-sm" /></CommandHeader>
       {/* The list sizes to its rows so placeholders after it stay in view; this panel does the scrolling. */}
       <CommandPanel className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain [scrollbar-width:thin] [&>[data-slot=scroll-area]]:h-auto">
+        <GoSubscriptionPanel selected={{ providerID: current.providerID, modelID: current.modelID }} />
         {retainedVisible ? <div data-testid="retained-selected-model" aria-disabled="true" aria-label={t("secondary_ui.models.retained_aria", { name: retainedName, subtitle: retainedSubtitle })} className="px-2 pt-2">
           <p className="flex h-7 items-center px-2 text-xs text-muted-foreground">{retainedLabel}</p>
           <div className="flex min-h-11 items-center gap-2 rounded-md px-2 py-1 text-sm opacity-55">

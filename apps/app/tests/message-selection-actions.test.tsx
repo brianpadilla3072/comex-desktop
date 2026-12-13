@@ -139,7 +139,13 @@ test("seleccionar texto abre la barra de acciones y «Añadir al chat» crea la 
     const pill = container.querySelector('[data-testid="message-annotations-pill"]');
     expect(pill).not.toBeNull();
     expect(pill?.textContent).toContain("1 annotation");
-    const card = pill?.querySelector('[role="dialog"]');
+    await act(async () => {
+      pill?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+      (pill?.querySelector("button") as HTMLButtonElement | null)?.focus();
+      await frame();
+      await frame();
+    });
+    const card = document.querySelector('[data-slot="popover-content"]');
     expect(card?.textContent).toContain("proyectos");
     expect(card?.textContent).toContain("revisar este punto");
     expect(card?.querySelector('button[aria-label="Edit annotation"]')).not.toBeNull();

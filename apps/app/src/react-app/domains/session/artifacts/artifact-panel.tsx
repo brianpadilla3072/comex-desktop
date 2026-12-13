@@ -136,6 +136,7 @@ function ArtifactPanelView({ sessionId, client, workspaceId, workspaceRoot, targ
   const platform = usePlatform();
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
+  const [docDirty, setDocDirty] = useState(false);
   const [treeOpen, setTreeOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const lastSyncedRef = useRef<string | null>(null);
@@ -208,6 +209,7 @@ function ArtifactPanelView({ sessionId, client, workspaceId, workspaceRoot, targ
 
   useEffect(() => {
     setEditing(false);
+    setDocDirty(false);
     setDraft("");
     lastSyncedRef.current = null;
     failedDraftRef.current = null;
@@ -246,6 +248,7 @@ function ArtifactPanelView({ sessionId, client, workspaceId, workspaceRoot, targ
       if (input.kind === "text") {
         lastSyncedRef.current = input.data;
         failedDraftRef.current = null;
+        setDocDirty(false);
       }
     },
     onError: (cause, input, context) => {
@@ -311,7 +314,7 @@ function ArtifactPanelView({ sessionId, client, workspaceId, workspaceRoot, targ
     if (
       target.kind !== "file" ||
       data?.kind !== "text" ||
-      !(editing || isDirectTextEdit || isDirectCodeEdit) ||
+      !(editing || isDirectTextEdit || isDirectCodeEdit || docDirty) ||
       isSaving ||
       draft === data.data ||
       draft === failedDraftRef.current
@@ -324,7 +327,7 @@ function ArtifactPanelView({ sessionId, client, workspaceId, workspaceRoot, targ
     }, 600);
 
     return () => window.clearTimeout(timer);
-  }, [draft, data, editing, isDirectTextEdit, isDirectCodeEdit, isSaving, target.kind, mutate]);
+  }, [draft, data, editing, isDirectTextEdit, isDirectCodeEdit, docDirty, isSaving, target.kind, mutate]);
 
   const saveSpreadsheetContent = async (payload: Data) => {
     if (target.kind !== "file") {
@@ -443,7 +446,14 @@ function ArtifactPanelView({ sessionId, client, workspaceId, workspaceRoot, targ
         ) : data?.kind === "text" && (editing || isDirectTextEdit) ? (
           <TextEditor value={draft} language={target.preview === "markdown" ? "markdown" : "text"} onChange={setDraft} />
         ) : target.preview === "markdown" && data?.kind === "text" ? (
-          <DocView content={isMermaidArtifact ? mermaidFence(data.data) : data.data} format={/\.mdx$/i.test(target.name) ? "mdx" : "md"} title={target.name} />
+          <DocView
+            content={isMermaidArtifact ? mermaidFence(data.data) : data.data}
+            format={/\.mdx$/i.test(target.name) ? "mdx" : "md"}
+            title={target.name}
+            instanceId={target.id}
+            resource={target.kind === "file" ? target.value : undefined}
+            onContentChange={isMermaidArtifact ? undefined : next => { setDocDirty(true); setDraft(next); }}
+          />
         ) : target.preview === "code" && data?.kind === "text" ? (
           <Suspense fallback={<PreviewLoading />}>
             <ArtifactCodeView

@@ -27,6 +27,8 @@ import type { OpenworkServerClient } from "@/app/lib/openwork-server";
 import { useSpecialistApplications } from "../../specialists/provider";
 import { SaveToWorkspaceMenu } from "../../specialists/save-to-workspace-menu";
 import { PanelTab, PanelTabClose, PanelTabItem, PanelTabList } from "@/components/panel-tabs";
+import { ActionContextMenu } from "@/components/ui/action-context-menu";
+import type { MenuAction } from "@/components/ui/action-menu-model";
 import { Button } from "@/components/ui/button";
 import { TaskRecovery } from "@/components/chat/task-recovery";
 import {
@@ -38,6 +40,9 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 import { ArtifactIcon } from "../artifacts/artifact-icon";
+import { buildTabReference } from "../../artifacts/editor/identity";
+import { buildTabActions } from "../../artifacts/editor/tab-actions";
+import { toast } from "@/components/ui/sonner";
 import { AppArtifact } from "../../apps/app-artifact";
 import { ArtifactPanel } from "../artifacts/artifact-panel";
 import { useArtifactUiStore } from "../../artifacts/state/artifact-store";
@@ -173,60 +178,75 @@ function SidePanelTab({ tab, active, onSelect, onClose }: SidePanelTabProps) {
     );
   };
 
+  // One portable, self-contained reference per tab: the resource is the real
+  // path/URL/id the tab already carries, never an invented placeholder.
+  const resource = (() => {
+    switch (tab.type) {
+      case "artifact": return tab.target?.value;
+      case "browser": return tab.url;
+      case "app":
+      case "mcp-app":
+      case "studio": return tab.appId;
+      case "remote-thread": return tab.threadKey;
+      default: return undefined;
+    }
+  })();
+  const ref = buildTabReference({
+    kind: tab.type,
+    tabId: tab.id,
+    label: tab.label,
+    ...(resource ? { resource } : {}),
+  });
+
+  const actions: MenuAction[] = buildTabActions(ref, {
+    onCopied: message => toast.success(message),
+    onClose: () => onClose(tab),
+    ...(tab.type === "browser" ? { onBrowserOptions: () => showBrowserTabContextMenu() } : {}),
+  });
+
   return (
-    <PanelTabItem
-      value={tab.id}
-      id={tab.id}
-      dragControls={tab.type === "browser" ? dragControls : undefined}
-      onContextMenu={tab.type === "browser" ? (event: React.MouseEvent<HTMLDivElement>) => {
-        event.preventDefault();
-        event.stopPropagation();
-        showBrowserTabContextMenu({ clientX: event.clientX, clientY: event.clientY });
-      } : undefined}
-      // Middle-click closes a tab, as in a browser; stopping mousedown keeps it from starting autoscroll.
-      onMouseDown={(event: React.MouseEvent<HTMLDivElement>) => {
-        if (event.button === 1) event.preventDefault();
-      }}
-      onAuxClick={(event: React.MouseEvent<HTMLDivElement>) => {
-        if (event.button !== 1) return;
-        event.preventDefault();
-        onClose(tab);
-      }}
-    >
-      <div ref={tabRef} className="relative" data-browser-shortcut-tab={tab.type === "browser" ? tab.id : undefined}>
-        <PanelTab
-          active={active}
-          onClick={() => onSelect(tab.id)}
-          onPointerDown={tab.type === "browser" ? (event) => {
-            if (event.button !== 0) {
-              return;
-            }
+    <ActionContextMenu actions={actions} contentClassName="w-56" render={
+      <PanelTabItem
+        value={tab.id}
+        id={tab.id}
+        dragControls={tab.type === "browser" ? dragControls : undefined}
+        // Middle-click closes a tab, as in a browser; stopping mousedown keeps it from starting autoscroll.
+        onMouseDown={(event: React.MouseEvent<HTMLDivElement>) => {
+          if (event.button === 1) event.preventDefault();
+        }}
+        onAuxClick={(event: React.MouseEvent<HTMLDivElement>) => {
+          if (event.button !== 1) return;
+          event.preventDefault();
+          onClose(tab);
+        }}
+      >
+        <div ref={tabRef} className="relative" data-browser-shortcut-tab={tab.type === "browser" ? tab.id : undefined}>
+          <PanelTab
+            active={active}
+            onClick={() => onSelect(tab.id)}
+            onPointerDown={tab.type === "browser" ? (event) => {
+              if (event.button !== 0) {
+                return;
+              }
 
-            dragControls.start(event);
-          } : undefined}
-          onKeyDown={tab.type === "browser" ? (event: React.KeyboardEvent<HTMLButtonElement>) => {
-            if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) {
-              return;
-            }
-
-            event.preventDefault();
-            showBrowserTabContextMenu();
-          } : undefined}
-          title={tab.label}
-          aria-label={`Select tab: ${tab.label}`}
-        >
-          {tab.type === "browser" ? <BrowserTabIcon tab={tab} /> : (tab.type === "app" || tab.type === "mcp-app" || tab.type === "studio") ? <Blocks /> : tab.type === "remote-thread" ? <MessagesSquare /> : (
-            <ArtifactIcon type={tab.preview} />
-          )}
-          <span className="min-w-0 flex-1 truncate text-left">{tab.label}</span>
-        </PanelTab>
-        <PanelTabClose
-          active={active}
-          label={tab.label}
-          onClose={() => onClose(tab)}
-        />
-      </div>
-    </PanelTabItem>
+              dragControls.start(event);
+            } : undefined}
+            title={tab.label}
+            aria-label={`Select tab: ${tab.label}`}
+          >
+            {tab.type === "browser" ? <BrowserTabIcon tab={tab} /> : (tab.type === "app" || tab.type === "mcp-app" || tab.type === "studio") ? <Blocks /> : tab.type === "remote-thread" ? <MessagesSquare /> : (
+              <ArtifactIcon type={tab.preview} />
+            )}
+            <span className="min-w-0 flex-1 truncate text-left">{tab.label}</span>
+          </PanelTab>
+          <PanelTabClose
+            active={active}
+            label={tab.label}
+            onClose={() => onClose(tab)}
+          />
+        </div>
+      </PanelTabItem>
+    } />
   );
 }
 

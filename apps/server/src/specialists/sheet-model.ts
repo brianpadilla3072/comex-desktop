@@ -99,7 +99,7 @@ export function rangeRefs(range: RefRange, limit = 50_000): string[] {
   const refs: string[] = [];
   for (let row = range.first.row; row <= range.last.row; row++) {
     for (let col = range.first.col; col <= range.last.col; col++) {
-      if (refs.length >= limit) throw invalid("sheet_range_too_big", "El rango es demasiado grande; achicalo o usá export por hoja completa.");
+      if (refs.length >= limit) throw invalid("sheet_range_too_big", "El rango es demasiado grande; achícalo o usa export por hoja completa.");
       refs.push(formatRef({ col, row }));
     }
   }
@@ -108,7 +108,7 @@ export function rangeRefs(range: RefRange, limit = 50_000): string[] {
 
 function selectSheet(document: SheetDocument, name?: string): { index: number; sheet: Sheet } {
   const index = name ? document.sheets.findIndex(sheet => sheet.name.toLowerCase() === name.trim().toLowerCase() || sheet.id === name.trim()) : 0;
-  if (index < 0) throw invalid("sheet_not_found", `No existe la hoja «${name}». Usá specialist_sheet_read sin hoja para ver los nombres.`);
+  if (index < 0) throw invalid("sheet_not_found", `No existe la hoja «${name}». Usa specialist_sheet_read sin hoja para ver los nombres.`);
   return { index: index, sheet: document.sheets[index] as Sheet };
 }
 
@@ -448,7 +448,7 @@ export function writeCells(document: SheetDocument, options: {
     const ref = parseRef(item.cell);
     const formula = item.formula ?? (item.value?.startsWith("=") ? item.value : undefined);
     const format = item.format ? cellFormatSchema.safeParse(item.format) : null;
-    if (format && !format.success) throw invalid("invalid_sheet_format", `El formato ${item.format} no es válido; usá number, currency, percent, date o text.`);
+    if (format && !format.success) throw invalid("invalid_sheet_format", `El formato ${item.format} no es válido; usa number, currency, percent, date o text.`);
     const cell: SheetCell = {
       value: formula ? "" : item.value ?? "",
       ...(formula ? { formula: formula } : {}),
@@ -465,7 +465,7 @@ export function clearCells(document: SheetDocument, options: { sheet?: string; r
   const next = copy(document);
   const target = next.sheets[selected.index] as Sheet;
   const refs = options.range ? rangeRefs(parseRange(options.range)) : (options.cells ?? []).map(ref => formatRef(parseRef(ref)));
-  if (!refs.length) throw invalid("sheet_no_cells", "Indicá un rango o una lista de celdas para limpiar.");
+  if (!refs.length) throw invalid("sheet_no_cells", "Indica un rango o una lista de celdas para limpiar.");
   let changed = 0;
   for (const ref of refs) if (delete target.cells[ref]) changed++;
   return { document: next, changed: changed };
@@ -559,7 +559,7 @@ export function manageSheet(document: SheetDocument, options: { action: "add" | 
   const selected = selectSheet(next, options.sheet);
   if (options.action === "rename") {
     const name = options.name?.trim();
-    if (!name) throw invalid("sheet_name_required", "Indicá el nombre nuevo de la hoja.");
+    if (!name) throw invalid("sheet_name_required", "Indica el nombre nuevo de la hoja.");
     if (next.sheets.some((sheet, index) => index !== selected.index && sheet.name.toLowerCase() === name.toLowerCase())) throw invalid("sheet_exists", `Ya existe la hoja «${name}».`);
     (next.sheets[selected.index] as Sheet).name = name;
     return { document: next, changed: 1, notes: ["Las fórmulas que citan esta hoja por nombre pueden necesitar ajuste."] };
@@ -626,7 +626,7 @@ export function sortCells(document: SheetDocument, options: {
 export function findCells(document: SheetDocument, options: {
   query: string; sheet?: string; regex?: boolean; limit?: number;
 }): Array<{ sheet: string; ref: string; value: string; formula?: string }> {
-  if (!options.query) throw invalid("sheet_query_required", "Indicá qué querés buscar.");
+  if (!options.query) throw invalid("sheet_query_required", "Indica qué quieres buscar.");
   let matcher: (text: string) => boolean;
   if (options.regex) {
     try { const expression = new RegExp(options.query, "i"); matcher = text => expression.test(text); }
@@ -676,7 +676,7 @@ export function importRows(document: SheetDocument, options: {
   sheet?: string; csv?: string; rows?: string[][]; start?: string;
 }): OperationResult {
   const rows = options.rows ?? (options.csv !== undefined ? parseCsv(options.csv) : []);
-  if (!rows.length) throw invalid("sheet_no_rows", "No hay filas para importar; pasá rows o csv.");
+  if (!rows.length) throw invalid("sheet_no_rows", "No hay filas para importar; pasa rows o csv.");
   const start = options.start ? parseRef(options.start) : { col: 0, row: 1 };
   const updates = rows.flatMap((row, rowIndex) => row.map((value, colIndex) => ({
     cell: formatRef({ col: start.col + colIndex, row: start.row + rowIndex }), value: value,
@@ -722,7 +722,7 @@ export function applyFormat(document: SheetDocument, options: {
   const next = copy(document);
   const target = next.sheets[selected.index] as Sheet;
   const refs = options.range ? rangeRefs(parseRange(options.range)) : (options.cells ?? []).map(ref => formatRef(parseRef(ref)));
-  if (!refs.length) throw invalid("sheet_no_cells", "Indicá un rango o una lista de celdas para formatear.");
+  if (!refs.length) throw invalid("sheet_no_cells", "Indica un rango o una lista de celdas para formatear.");
   const format = options.format === "" ? undefined : cellFormatSchema.parse(options.format);
   let changed = 0;
   for (const ref of refs) {

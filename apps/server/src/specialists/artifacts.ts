@@ -230,12 +230,19 @@ async function readArtifactRaw(directory: string, id: string): Promise<{ meta: A
   return { meta: meta, content: content };
 }
 
+/** Tool and route reads are bounded by the same 300 KB the store enforces on
+ *  write. A smaller cap (60 KB) used to cut book-length documents in half: the
+ *  viewer, the outline and find all silently lost everything after the cut.
+ *  No stored artifact can exceed CONTENT_LIMIT, so `truncated` stays false. */
+const TOOL_READ_LIMIT = CONTENT_LIMIT;
+
 export async function readArtifact(directory: string, id: string): Promise<{ meta: ArtifactMeta; content: string; truncated: boolean }> {
   const { meta, content } = await readArtifactRaw(directory, id);
-  return { meta: meta, content: content.slice(0, 60_000), truncated: content.length > 60_000 };
+  return { meta: meta, content: content.slice(0, TOOL_READ_LIMIT), truncated: content.length > TOOL_READ_LIMIT };
 }
 
-/** Full content for exports and server-side transforms; the regular read stays bounded for tools. */
+/** Full content for exports and server-side transforms; kept explicit so a
+ *  future caller cannot accidentally depend on the tool-read bound. */
 export async function readArtifactFull(directory: string, id: string): Promise<{ meta: ArtifactMeta; content: string }> {
   return readArtifactRaw(directory, id);
 }

@@ -29,6 +29,7 @@ export function ArtifactBody({ artifact, client, appId, workspaceId, onSave, onM
   if (artifact.meta.type === "doc") return <DocView
     content={artifact.content}
     title={artifact.meta.title}
+    instanceId={artifact.meta.id}
     format={artifact.meta.metadata.viewer?.format}
     viewer={artifact.meta.metadata.viewer}
     comments={artifact.meta.metadata.comments}

@@ -2,6 +2,7 @@ import { modelUsageHints } from "./model-guide-usage";
 import { useEffect, useRef } from "react";
 import { ModelValueGraphic } from "./model-guide-value";
 import { X } from "lucide-react";
+import { GoModelCostLine } from "./go-subscription-panel";
 import type { GuideAssessment, GuideEstimate, GuideModel, GuideObservation, GuideProvider, GuideSnapshot } from "@openwork/types/model-guide";
 import type { ModelOption } from "@/app/types";
 import { Button } from "@/components/ui/button";
@@ -98,6 +99,7 @@ export function ModelGuideDetails({ option, snapshot, open, onOpenChange, onHove
       <ReasoningBars level={offering.model?.reasoning?.level ?? offering.model?.reasoningEstimate?.level} reference={offering.model?.assessmentScope === "base-reference"} estimated={!offering.model?.reasoning && !!offering.model?.reasoningEstimate} />
     </PopoverTrigger>
     <PopoverContent side="right" align="start" className="w-72 gap-2 rounded-xl p-3" aria-label={`Información de ${option.title}`} onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
+      {option.providerID === "opencode-go" ? <GoModelCostLine option={{ providerID: option.providerID, modelID: option.modelID }} enabled={open} /> : null}
       <ModelGuideBody option={option} snapshot={snapshot} onClose={() => onOpenChange(false)} {...offering} />
     </PopoverContent>
   </Popover>;

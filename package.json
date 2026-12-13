@@ -40,6 +40,7 @@
     "dev:den:seed-demo:reset": "pnpm --filter @openwork-ee/den-api run seed:demo-org -- --reset",
     "dev:agent": "node scripts/dev-agent/devtool.mjs",
     "check:rust-readiness": "node scripts/check-rust-readiness.mjs",
+    "book:build": "bun scripts/books/build-book.ts",
     "resource-cleanup": "node scripts/check-resource-cleanup.mjs",
     "check:resource-cleanup": "node scripts/check-resource-cleanup.mjs check",
     "test:rust-readiness": "node --test scripts/check-rust-readiness.test.mjs",

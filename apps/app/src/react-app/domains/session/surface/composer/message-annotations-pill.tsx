@@ -11,7 +11,7 @@ import { Check, MessageSquareText, Pencil, Trash2, X } from "lucide-react";
 
 import { t } from "@/i18n";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   annotationStoreKey,
   useMessageAnnotationsStore,
@@ -22,10 +22,19 @@ export function MessageAnnotationsPill({ workspaceId, sessionId }: { workspaceId
   const annotations = useSessionAnnotations(workspaceId, sessionId);
   const key = annotationStoreKey(workspaceId, sessionId);
   const [pinned, setPinned] = React.useState(false);
+  const [hoverOpen, setHoverOpen] = React.useState(false);
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const editRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const open = pinned || hoverOpen;
 
   if (annotations.length === 0) return null;
+
+  // The card is portaled outside this wrapper, so hover/focus intent is tracked across both
+  // zones (trigger area and card) instead of one CSS group.
+  const leaveZone = (event: React.MouseEvent<Element> | React.FocusEvent<Element>) => {
+    const next = event.relatedTarget;
+    if (!(next instanceof Element) || !next.closest("[data-annotations-zone]")) setHoverOpen(false);
+  };
 
   const startEdit = (id: string) => {
     setEditingId(id);
@@ -37,12 +46,21 @@ export function MessageAnnotationsPill({ workspaceId, sessionId }: { workspaceId
   };
 
   return (
-    <div className="group/annotations relative px-4 pt-3" data-testid="message-annotations-pill">
-      <button
+    <Popover open={open} onOpenChange={(next) => { if (!next) setHoverOpen(false); }}>
+    <div
+      className="px-4 pt-3"
+      data-testid="message-annotations-pill"
+      data-annotations-zone=""
+      onMouseEnter={() => setHoverOpen(true)}
+      onMouseLeave={leaveZone}
+      onFocus={() => setHoverOpen(true)}
+      onBlur={leaveZone}
+    >
+      <PopoverTrigger render={<button
         type="button"
         aria-label={t("chat_ui.annotations_other", { count: annotations.length })}
-        aria-expanded={pinned}
-        onClick={() => setPinned((open) => !open)}
+        aria-expanded={open}
+        onClick={() => setPinned((wasPinned) => !wasPinned)}
         className="flex w-44 flex-col gap-1 rounded-xl border border-border bg-dls-hover px-2.5 py-2 text-left transition-colors hover:bg-dls-active"
       >
         <span className="flex items-center gap-1.5 text-xs font-medium text-dls-text">
@@ -58,14 +76,18 @@ export function MessageAnnotationsPill({ workspaceId, sessionId }: { workspaceId
         {annotations[0]?.comment ? (
           <span className="line-clamp-1 text-[11px] leading-4 text-dls-text/80">{annotations[0].comment}</span>
         ) : null}
-      </button>
-      <div
-        role="dialog"
+      </button>} />
+      <PopoverContent
+        side="top"
+        align="start"
+        sideOffset={8}
+        data-annotations-zone=""
         aria-label={t("chat_ui.annotations_other", { count: annotations.length })}
-        className={cn(
-          "absolute bottom-full left-0 z-50 mb-2 w-[min(24rem,calc(100vw-2rem))] rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-lg",
-          pinned ? "block" : "hidden group-hover/annotations:block group-focus-within/annotations:block",
-        )}
+        onMouseEnter={() => setHoverOpen(true)}
+        onMouseLeave={leaveZone}
+        onFocus={() => setHoverOpen(true)}
+        onBlur={leaveZone}
+        className="w-[min(24rem,calc(100vw-2rem))] p-3"
       >
         <ol className="flex max-h-80 flex-col gap-3 overflow-y-auto">
           {annotations.map((annotation, index) => (
@@ -138,7 +160,8 @@ export function MessageAnnotationsPill({ workspaceId, sessionId }: { workspaceId
             </li>
           ))}
         </ol>
-      </div>
+      </PopoverContent>
     </div>
+    </Popover>
   );
 }

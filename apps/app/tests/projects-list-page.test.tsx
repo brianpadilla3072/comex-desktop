@@ -16,6 +16,7 @@ const model = await import("../src/react-app/domains/projects/projects-list-mode
 const { ProjectsPanel } = await import("../src/react-app/domains/projects/projects-list-page");
 const { PinnedProjectsGroup, sidebarDestinationOrder } = await import("../src/react-app/domains/projects/projects-sidebar");
 const { SidebarProvider } = await import("../src/components/ui/sidebar");
+const { PlatformProvider, createDefaultPlatform } = await import("../src/react-app/kernel/platform");
 const { CompactSidebarNav } = await import("../src/react-app/domains/session/sidebar/compact-sidebar-nav");
 type ProjectSummary = import("../src/app/lib/projects").ProjectSummary;
 type ProjectList = import("../src/app/lib/projects").ProjectList;
@@ -246,13 +247,13 @@ test("sidebar: destination order with the flag on and off", () => {
 
 test("sidebar: Fijados lists pinned projects and opens their page", async () => {
   const calls: string[] = [];
-  await act(async () => root?.render(<SidebarProvider><PinnedProjectsGroup projects={[zeta, { ...beta, pinned: true, pinnedAt: NOW - 2 * DAY }]} activeProjectId="ws_beta" onOpenProject={id => calls.push(id)} /></SidebarProvider>));
+  await act(async () => root?.render(<PlatformProvider value={createDefaultPlatform()}><SidebarProvider><PinnedProjectsGroup projects={[zeta, { ...beta, pinned: true, pinnedAt: NOW - 2 * DAY }]} activeProjectId="ws_beta" onOpenProject={id => calls.push(id)} /></SidebarProvider></PlatformProvider>));
   expect(host.querySelector("[data-pinned-projects]")?.textContent).toContain("Fijados");
   expect([...host.querySelectorAll("[data-pinned-project]")].map(node => node.textContent)).toEqual(["Zeta", "Beta"]);
   expect(host.querySelector('[data-pinned-project="ws_beta"]')?.getAttribute("aria-current")).toBe("page");
   await click('[data-pinned-project="ws_zeta"]');
   expect(calls).toEqual(["ws_zeta"]);
-  await act(async () => root?.render(<SidebarProvider><PinnedProjectsGroup projects={[]} activeProjectId={null} onOpenProject={() => undefined} /></SidebarProvider>));
+  await act(async () => root?.render(<PlatformProvider value={createDefaultPlatform()}><SidebarProvider><PinnedProjectsGroup projects={[]} activeProjectId={null} onOpenProject={() => undefined} /></SidebarProvider></PlatformProvider>));
   expect(host.querySelector("[data-pinned-projects]")).toBeNull();
 });
 

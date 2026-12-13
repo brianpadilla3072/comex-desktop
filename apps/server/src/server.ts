@@ -12,6 +12,7 @@ import { registerTaskIsolationRoutes } from "./specialists/isolation/routes.js";
 import { registerPermissionModeRoutes } from "./comex/permission-mode-routes.js";
 import { agentsRespectMode, permissionHash } from "./comex/permission-modes.js";
 import { registerModelGuideRoutes } from "./model-guide/routes.js";
+import { registerGoSubscriptionRoutes } from "./go-subscription/routes.js";
 import { registerComexGitRoutes } from "./comex/git-routes.js";
 import { registerFolderBrowserRoutes } from "./folder-browser.js";
 import { registerContinuityRoutes } from "./comex/continuity-routes.js";
@@ -4129,6 +4130,7 @@ function createRoutes(
     },
   });
   registerModelGuideRoutes({ routes, config, jsonResponse, readJsonBody, ensureWritable });
+  registerGoSubscriptionRoutes({ routes, jsonResponse });
   registerAgentEcosystemRoutes({ routes, config, jsonResponse, readJsonBody, ensureWritable });
   registerFolderBrowserRoutes({ routes, config, jsonResponse, readJsonBody, ensureWritable });
   registerComexGitRoutes({ routes, config, jsonResponse, readJsonBody, ensureWritable, resolveWorkspace, resolveSessionDirectory: (workspace, sessionId) => resolveV2SessionExecutionDirectory(config, engineV2Preview, workspace, sessionId) });

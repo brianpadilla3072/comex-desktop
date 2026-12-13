@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Diagramas en MDX — prueba del editor</title>
+<style>
+@page { @top-right { content: "Diagramas en MDX — prueba del editor"; font: italic 8pt Georgia, serif; color: #64748b } }
+
+@page { size: A4; margin: 22mm 20mm 20mm 20mm;
+  @bottom-center { content: counter(page); font: 9pt Georgia, serif; color: #64748b } }
+@page :first { @top-right { content: none } @bottom-center { content: none } }
+* { box-sizing: border-box }
+body { margin: 0; color: #111827; font: 12pt/1.65 Georgia, "Times New Roman", serif }
+section.cover { text-align: center; padding-top: 55mm; break-after: page }
+section.cover h1 { font: bold 28pt Georgia, serif; margin: 0 0 0.6em }
+section.cover .subtitle { font: italic 14pt Georgia, serif; color: #475569 }
+section.cover .author { margin-top: 45mm; font: 13pt Georgia, serif }
+h1 { font: bold 20pt/1.3 Georgia, serif; margin: 0 0 0.9em; break-before: page; break-after: avoid }
+h2 { font: bold 13.5pt/1.35 Georgia, serif; margin: 1.6em 0 0.5em; break-after: avoid }
+h3 { font: bold 11.5pt/1.4 Georgia, serif; margin: 1.2em 0 0.4em; break-after: avoid }
+p { margin: 0 0 0.75em; text-align: justify; hyphens: auto; widows: 2; orphans: 2 }
+ul, ol { margin: 0.6em 0 1em; padding-left: 1.5em }
+blockquote { margin: 1em 0; padding-left: 1em; border-left: 3px solid #cbd5e1; color: #475569; font-style: italic; break-inside: avoid }
+pre { margin: 1em 0; padding: 8px 10px; background: #f8fafc; border-left: 3px solid #cbd5e1; font: 8.6pt/1.4 "DejaVu Sans Mono", monospace; white-space: pre-wrap; overflow-wrap: anywhere; break-inside: avoid }
+code { font: 0.88em "DejaVu Sans Mono", monospace; background: #f1f5f9 }
+pre code { background: none }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; margin: 1em 0; font-size: 9pt; break-inside: avoid }
+th, td { border: 1px solid #cbd5e1; padding: 5px 6px; text-align: left; vertical-align: top; overflow-wrap: anywhere }
+th { background: #f1f5f9; font-weight: bold }
+figure { margin: 1em 0; break-inside: avoid; text-align: center; page-break-inside: avoid }
+figure img { max-width: 100%; height: auto }
+figcaption { font: italic 9pt Georgia, serif; color: #64748b; margin-top: 0.4em }
+.page-break { break-after: page; page-break-after: always }
+</style></head>
+<body><section class="cover">
+    <h1>Diagramas en MDX — prueba del editor</h1>
+    
+    <p class="author">Proyectos</p>
+  </section>
+<h1>Capítulo 1. Diagramas interpretados</h1>
+<p>Este documento prueba que un mismo MDX se interpreta en la vista, se edita en
+bloques y se exporta a PDF y DOCX sin ejecutar código del documento.</p>
+<h2>Mermaid: bloque de texto, SVG estático</h2>
+
+<figure><img src="data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20912%20104%22%20width%3D%22912%22%20height%3D%22104%22%20role%3D%22img%22%20aria-label%3D%22Diagrama%22%3E%0A%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%22912%22%20height%3D%22104%22%20fill%3D%22%23ffffff%22%2F%3E%0A%3Cdefs%3E%3Cmarker%20id%3D%22ow-arrow%22%20markerWidth%3D%229%22%20markerHeight%3D%229%22%20refX%3D%228%22%20refY%3D%224.5%22%20orient%3D%22auto%22%3E%3Cpath%20d%3D%22M0%2C0%20L9%2C4.5%20L0%2C9%20Z%22%20fill%3D%22%23475569%22%2F%3E%3C%2Fmarker%3E%3C%2Fdefs%3E%0A%3Cg%20font-family%3D%22DejaVu%20Sans%2C%20Arial%2C%20sans-serif%22%20font-size%3D%2212%22%20fill%3D%22%231e293b%22%3E%0A%3Cline%20x1%3D%22192%22%20y1%3D%2252%22%20x2%3D%22256%22%20y2%3D%2252%22%20stroke%3D%22%23475569%22%20stroke-width%3D%221.5%22%20marker-end%3D%22url(%23ow-arrow)%22%2F%3E%0A%3Cline%20x1%3D%22424%22%20y1%3D%2252%22%20x2%3D%22488%22%20y2%3D%2252%22%20stroke%3D%22%23475569%22%20stroke-width%3D%221.5%22%20marker-end%3D%22url(%23ow-arrow)%22%2F%3E%0A%3Cline%20x1%3D%22656%22%20y1%3D%2252%22%20x2%3D%22720%22%20y2%3D%2252%22%20stroke%3D%22%23475569%22%20stroke-width%3D%221.5%22%20marker-end%3D%22url(%23ow-arrow)%22%2F%3E%0A%3Crect%20x%3D%2224%22%20y%3D%2224%22%20width%3D%22168%22%20height%3D%2256%22%20rx%3D%228%22%20fill%3D%22%23f1f5f9%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%221.2%22%2F%3E%0A%3Ctext%20x%3D%22108%22%20y%3D%2256%22%20text-anchor%3D%22middle%22%3EIngesta%3C%2Ftext%3E%0A%3Crect%20x%3D%22256%22%20y%3D%2224%22%20width%3D%22168%22%20height%3D%2256%22%20rx%3D%228%22%20fill%3D%22%23f1f5f9%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%221.2%22%2F%3E%0A%3Ctext%20x%3D%22340%22%20y%3D%2256%22%20text-anchor%3D%22middle%22%3EVectorizaci%C3%B3n%3C%2Ftext%3E%0A%3Crect%20x%3D%22488%22%20y%3D%2224%22%20width%3D%22168%22%20height%3D%2256%22%20rx%3D%228%22%20fill%3D%22%23f1f5f9%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%221.2%22%2F%3E%0A%3Ctext%20x%3D%22572%22%20y%3D%2256%22%20text-anchor%3D%22middle%22%3E%C3%8Dndice%3C%2Ftext%3E%0A%3Crect%20x%3D%22720%22%20y%3D%2224%22%20width%3D%22168%22%20height%3D%2256%22%20rx%3D%228%22%20fill%3D%22%23f1f5f9%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%221.2%22%2F%3E%0A%3Ctext%20x%3D%22804%22%20y%3D%2256%22%20text-anchor%3D%22middle%22%3EConsulta%3C%2Ftext%3E%0A%3C%2Fg%3E%0A%3C%2Fsvg%3E" alt="Subconjunto Mermaid interpretado de forma nativa."/><figcaption>Subconjunto Mermaid interpretado de forma nativa.</figcaption></figure>
+
+<figure><img src="data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20216%20304%22%20width%3D%22216%22%20height%3D%22304%22%20role%3D%22img%22%20aria-label%3D%22Diagrama%22%3E%0A%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%22216%22%20height%3D%22304%22%20fill%3D%22%23ffffff%22%2F%3E%0A%3Cdefs%3E%3Cmarker%20id%3D%22ow-arrow%22%20markerWidth%3D%229%22%20markerHeight%3D%229%22%20refX%3D%228%22%20refY%3D%224.5%22%20orient%3D%22auto%22%3E%3Cpath%20d%3D%22M0%2C0%20L9%2C4.5%20L0%2C9%20Z%22%20fill%3D%22%23475569%22%2F%3E%3C%2Fmarker%3E%3C%2Fdefs%3E%0A%3Cg%20font-family%3D%22DejaVu%20Sans%2C%20Arial%2C%20sans-serif%22%20font-size%3D%2212%22%20fill%3D%22%231e293b%22%3E%0A%3Cline%20x1%3D%22108%22%20y1%3D%2280%22%20x2%3D%22108%22%20y2%3D%22124%22%20stroke%3D%22%23475569%22%20stroke-width%3D%221.5%22%20marker-end%3D%22url(%23ow-arrow)%22%2F%3E%0A%3Cline%20x1%3D%22108%22%20y1%3D%22180%22%20x2%3D%22108%22%20y2%3D%22224%22%20stroke%3D%22%23475569%22%20stroke-width%3D%221.5%22%20marker-end%3D%22url(%23ow-arrow)%22%2F%3E%0A%3Crect%20x%3D%2224%22%20y%3D%2224%22%20width%3D%22168%22%20height%3D%2256%22%20rx%3D%228%22%20fill%3D%22%23f1f5f9%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%221.2%22%2F%3E%0A%3Ctext%20x%3D%22108%22%20y%3D%2256%22%20text-anchor%3D%22middle%22%3ECliente%3C%2Ftext%3E%0A%3Crect%20x%3D%2224%22%20y%3D%22124%22%20width%3D%22168%22%20height%3D%2256%22%20rx%3D%228%22%20fill%3D%22%23f1f5f9%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%221.2%22%2F%3E%0A%3Ctext%20x%3D%22108%22%20y%3D%22156%22%20text-anchor%3D%22middle%22%3EAPI%3C%2Ftext%3E%0A%3Crect%20x%3D%2224%22%20y%3D%22224%22%20width%3D%22168%22%20height%3D%2256%22%20rx%3D%228%22%20fill%3D%22%23f1f5f9%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%221.2%22%2F%3E%0A%3Ctext%20x%3D%22108%22%20y%3D%22256%22%20text-anchor%3D%22middle%22%3EBase%20de%20datos%3C%2Ftext%3E%0A%3C%2Fg%3E%0A%3C%2Fsvg%3E" alt="Flujo de una petición"/><figcaption>Flujo de una petición</figcaption></figure>
+
+<h2>D2: bloque de texto, estático</h2>
+
+<figure><img src="data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20216%20404%22%20width%3D%22216%22%20height%3D%22404%22%20role%3D%22img%22%20aria-label%3D%22Diagrama%22%3E%0A%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%22216%22%20height%3D%22404%22%20fill%3D%22%23ffffff%22%2F%3E%0A%3Cdefs%3E%3Cmarker%20id%3D%22ow-arrow%22%20markerWidth%3D%229%22%20markerHeight%3D%229%22%20refX%3D%228%22%20refY%3D%224.5%22%20orient%3D%22auto%22%3E%3Cpath%20d%3D%22M0%2C0%20L9%2C4.5%20L0%2C9%20Z%22%20fill%3D%22%23475569%22%2F%3E%3C%2Fmarker%3E%3C%2Fdefs%3E%0A%3Cg%20font-family%3D%22DejaVu%20Sans%2C%20Arial%2C%20sans-serif%22%20font-size%3D%2212%22%20fill%3D%22%231e293b%22%3E%0A%3Cline%20x1%3D%22108%22%20y1%3D%2280%22%20x2%3D%22108%22%20y2%3D%22124%22%20stroke%3D%22%23475569%22%20stroke-width%3D%221.5%22%20marker-end%3D%22url(%23ow-arrow)%22%2F%3E%0A%3Ctext%20x%3D%22108%22%20y%3D%2296%22%20text-anchor%3D%22middle%22%20font-size%3D%2210%22%20fill%3D%22%2364748b%22%3Epetici%C3%B3n%3C%2Ftext%3E%0A%3Cline%20x1%3D%22108%22%20y1%3D%22180%22%20x2%3D%22108%22%20y2%3D%22224%22%20stroke%3D%22%23475569%22%20stroke-width%3D%221.5%22%20marker-end%3D%22url(%23ow-arrow)%22%2F%3E%0A%3Ctext%20x%3D%22108%22%20y%3D%22196%22%20text-anchor%3D%22middle%22%20font-size%3D%2210%22%20fill%3D%22%2364748b%22%3Eregistro%3C%2Ftext%3E%0A%3Cline%20x1%3D%22108%22%20y1%3D%22280%22%20x2%3D%22108%22%20y2%3D%22324%22%20stroke%3D%22%23475569%22%20stroke-width%3D%221.5%22%20marker-end%3D%22url(%23ow-arrow)%22%2F%3E%0A%3Ctext%20x%3D%22108%22%20y%3D%22296%22%20text-anchor%3D%22middle%22%20font-size%3D%2210%22%20fill%3D%22%2364748b%22%3Erespuesta%3C%2Ftext%3E%0A%3Crect%20x%3D%2224%22%20y%3D%2224%22%20width%3D%22168%22%20height%3D%2256%22%20rx%3D%228%22%20fill%3D%22%23f1f5f9%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%221.2%22%2F%3E%0A%3Ctext%20x%3D%22108%22%20y%3D%2256%22%20text-anchor%3D%22middle%22%3Eentrada%3C%2Ftext%3E%0A%3Crect%20x%3D%2224%22%20y%3D%22124%22%20width%3D%22168%22%20height%3D%2256%22%20rx%3D%228%22%20fill%3D%22%23f1f5f9%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%221.2%22%2F%3E%0A%3Ctext%20x%3D%22108%22%20y%3D%22156%22%20text-anchor%3D%22middle%22%3Evalidador%3C%2Ftext%3E%0A%3Crect%20x%3D%2224%22%20y%3D%22224%22%20width%3D%22168%22%20height%3D%2256%22%20rx%3D%228%22%20fill%3D%22%23f1f5f9%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%221.2%22%2F%3E%0A%3Ctext%20x%3D%22108%22%20y%3D%22256%22%20text-anchor%3D%22middle%22%3Estore%3C%2Ftext%3E%0A%3Crect%20x%3D%2224%22%20y%3D%22324%22%20width%3D%22168%22%20height%3D%2256%22%20rx%3D%228%22%20fill%3D%22%23f1f5f9%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%221.2%22%2F%3E%0A%3Ctext%20x%3D%22108%22%20y%3D%22356%22%20text-anchor%3D%22middle%22%3Esalida%3C%2Ftext%3E%0A%3C%2Fg%3E%0A%3C%2Fsvg%3E" alt="Subconjunto D2 interpretado sin compilador externo."/><figcaption>Subconjunto D2 interpretado sin compilador externo.</figcaption></figure>
+
+<figure><img src="data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20216%20304%22%20width%3D%22216%22%20height%3D%22304%22%20role%3D%22img%22%20aria-label%3D%22Diagrama%22%3E%0A%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%22216%22%20height%3D%22304%22%20fill%3D%22%23ffffff%22%2F%3E%0A%3Cdefs%3E%3Cmarker%20id%3D%22ow-arrow%22%20markerWidth%3D%229%22%20markerHeight%3D%229%22%20refX%3D%228%22%20refY%3D%224.5%22%20orient%3D%22auto%22%3E%3Cpath%20d%3D%22M0%2C0%20L9%2C4.5%20L0%2C9%20Z%22%20fill%3D%22%23475569%22%2F%3E%3C%2Fmarker%3E%3C%2Fdefs%3E%0A%3Cg%20font-family%3D%22DejaVu%20Sans%2C%20Arial%2C%20sans-serif%22%20font-size%3D%2212%22%20fill%3D%22%231e293b%22%3E%0A%3Cline%20x1%3D%22108%22%20y1%3D%2280%22%20x2%3D%22108%22%20y2%3D%22124%22%20stroke%3D%22%23475569%22%20stroke-width%3D%221.5%22%20marker-end%3D%22url(%23ow-arrow)%22%2F%3E%0A%3Ctext%20x%3D%22108%22%20y%3D%2296%22%20text-anchor%3D%22middle%22%20font-size%3D%2210%22%20fill%3D%22%2364748b%22%3Eenlace%3C%2Ftext%3E%0A%3Cline%20x1%3D%22108%22%20y1%3D%22180%22%20x2%3D%22108%22%20y2%3D%22224%22%20stroke%3D%22%23475569%22%20stroke-width%3D%221.5%22%20marker-end%3D%22url(%23ow-arrow)%22%2F%3E%0A%3Ctext%20x%3D%22108%22%20y%3D%22196%22%20text-anchor%3D%22middle%22%20font-size%3D%2210%22%20fill%3D%22%2364748b%22%3Efin%3C%2Ftext%3E%0A%3Crect%20x%3D%2224%22%20y%3D%2224%22%20width%3D%22168%22%20height%3D%2256%22%20rx%3D%228%22%20fill%3D%22%23f1f5f9%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%221.2%22%2F%3E%0A%3Ctext%20x%3D%22108%22%20y%3D%2256%22%20text-anchor%3D%22middle%22%3Ea%3C%2Ftext%3E%0A%3Crect%20x%3D%2224%22%20y%3D%22124%22%20width%3D%22168%22%20height%3D%2256%22%20rx%3D%228%22%20fill%3D%22%23f1f5f9%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%221.2%22%2F%3E%0A%3Ctext%20x%3D%22108%22%20y%3D%22156%22%20text-anchor%3D%22middle%22%3Eb%3C%2Ftext%3E%0A%3Crect%20x%3D%2224%22%20y%3D%22224%22%20width%3D%22168%22%20height%3D%2256%22%20rx%3D%228%22%20fill%3D%22%23f1f5f9%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%221.2%22%2F%3E%0A%3Ctext%20x%3D%22108%22%20y%3D%22256%22%20text-anchor%3D%22middle%22%3Ec%3C%2Ftext%3E%0A%3C%2Fg%3E%0A%3C%2Fsvg%3E" alt="Cadena mínima D2"/><figcaption>Cadena mínima D2</figcaption></figure>
+
+<h2>React Flow: componente JSX interactivo</h2>
+
+<figure><img src="data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20680%20104%22%20width%3D%22680%22%20height%3D%22104%22%20role%3D%22img%22%20aria-label%3D%22Diagrama%22%3E%0A%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%22680%22%20height%3D%22104%22%20fill%3D%22%23ffffff%22%2F%3E%0A%3Cdefs%3E%3Cmarker%20id%3D%22ow-arrow%22%20markerWidth%3D%229%22%20markerHeight%3D%229%22%20refX%3D%228%22%20refY%3D%224.5%22%20orient%3D%22auto%22%3E%3Cpath%20d%3D%22M0%2C0%20L9%2C4.5%20L0%2C9%20Z%22%20fill%3D%22%23475569%22%2F%3E%3C%2Fmarker%3E%3C%2Fdefs%3E%0A%3Cg%20font-family%3D%22DejaVu%20Sans%2C%20Arial%2C%20sans-serif%22%20font-size%3D%2212%22%20fill%3D%22%231e293b%22%3E%0A%3Cline%20x1%3D%22192%22%20y1%3D%2252%22%20x2%3D%22256%22%20y2%3D%2252%22%20stroke%3D%22%23475569%22%20stroke-width%3D%221.5%22%20marker-end%3D%22url(%23ow-arrow)%22%2F%3E%0A%3Ctext%20x%3D%22224%22%20y%3D%2246%22%20text-anchor%3D%22middle%22%20font-size%3D%2210%22%20fill%3D%22%2364748b%22%3Etokens%3C%2Ftext%3E%0A%3Cline%20x1%3D%22424%22%20y1%3D%2252%22%20x2%3D%22488%22%20y2%3D%2252%22%20stroke%3D%22%23475569%22%20stroke-width%3D%221.5%22%20marker-end%3D%22url(%23ow-arrow)%22%2F%3E%0A%3Ctext%20x%3D%22456%22%20y%3D%2246%22%20text-anchor%3D%22middle%22%20font-size%3D%2210%22%20fill%3D%22%2364748b%22%3Esimilitud%3C%2Ftext%3E%0A%3Crect%20x%3D%2224%22%20y%3D%2224%22%20width%3D%22168%22%20height%3D%2256%22%20rx%3D%228%22%20fill%3D%22%23dbeafe%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%221.2%22%2F%3E%0A%3Ctext%20x%3D%22108%22%20y%3D%2256%22%20text-anchor%3D%22middle%22%3EIngesta%3C%2Ftext%3E%0A%3Crect%20x%3D%22256%22%20y%3D%2224%22%20width%3D%22168%22%20height%3D%2256%22%20rx%3D%228%22%20fill%3D%22%23f1f5f9%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%221.2%22%2F%3E%0A%3Ctext%20x%3D%22340%22%20y%3D%2256%22%20text-anchor%3D%22middle%22%3EEmbeddings%3C%2Ftext%3E%0A%3Crect%20x%3D%22488%22%20y%3D%2224%22%20width%3D%22168%22%20height%3D%2256%22%20rx%3D%228%22%20fill%3D%22%23dcfce7%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%221.2%22%2F%3E%0A%3Ctext%20x%3D%22572%22%20y%3D%2256%22%20text-anchor%3D%22middle%22%3ERespuesta%3C%2Ftext%3E%0A%3C%2Fg%3E%0A%3C%2Fsvg%3E" alt="Pipeline RAG"/><figcaption>Pipeline RAG</figcaption></figure>
+
+<h2>Excalidraw: pizarra de solo lectura</h2>
+
+<figure><img src="data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20width%3D'320'%20height%3D'120'%3E%3Crect%20width%3D'320'%20height%3D'120'%20fill%3D'%23fff'%2F%3E%3Crect%20x%3D'20'%20y%3D'30'%20width%3D'120'%20height%3D'60'%20rx%3D'10'%20fill%3D'%23dbeafe'%20stroke%3D'%23475569'%2F%3E%3Ctext%20x%3D'40'%20y%3D'65'%3EIdea%3C%2Ftext%3E%3Crect%20x%3D'180'%20y%3D'30'%20width%3D'120'%20height%3D'60'%20rx%3D'10'%20fill%3D'%23dcfce7'%20stroke%3D'%23475569'%2F%3E%3Ctext%20x%3D'200'%20y%3D'65'%3ELibro%3C%2Ftext%3E%3C%2Fsvg%3E" alt="Del boceto al libro"/><figcaption>Del boceto al libro</figcaption></figure>
+
+<h2>Componentes desconocidos</h2>
+
+<p>El texto del componente se conserva, pero el componente no se ejecuta.</p>
+
+<div class="page-break"></div>
+
+<h1>Capítulo 2. Verificación</h1>
+<table>
+<thead>
+<tr>
+<th>Salida</th>
+<th>Motor</th>
+<th>Resultado</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Vista</td>
+<td>React + SVG</td>
+<td>Interpretada</td>
+</tr>
+<tr>
+<td>PDF</td>
+<td>Impresión A4</td>
+<td>Maestro @page</td>
+</tr>
+<tr>
+<td>DOCX</td>
+<td>docx</td>
+<td>SVG embebido</td>
+</tr>
+</tbody></table>
+<p>Fin del documento de prueba.</p>
+</body></html>
