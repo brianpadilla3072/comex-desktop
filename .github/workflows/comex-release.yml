@@ -353,4 +353,6 @@ jobs:
         run: gh release edit "$RELEASE_TAG" --draft=false --latest
       - name: Publish dev prerelease (rolling dev-latest)
         if: env.RELEASE_CHANNEL == 'dev'
-        run: gh release edit "$RELEASE_TAG" --draft=false --prerelease
+        run: |
+          gh release edit "$RELEASE_TAG" --draft=false --prerelease=true
+          test "$(gh release view "$RELEASE_TAG" --json isPrerelease --jq .isPrerelease)" = "true"
