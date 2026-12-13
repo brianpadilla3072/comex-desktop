@@ -81,7 +81,12 @@ test("stages a dev-channel Linux build from dev-linux.yml by exact version", asy
   const bytes = Buffer.from("fixture dev installer");
   const digest = createHash("sha512").update(bytes).digest("base64");
   await writeFile(path.join(source, file), bytes);
+<<<<<<< ours
   await writeFile(path.join(source, "dev-linux.yml"),
+=======
+  // electron-builder emits latest-linux.yml even for dev versions; staging renames it.
+  await writeFile(path.join(source, "latest-linux.yml"),
+>>>>>>> theirs
     `version: ${version}\nfiles:\n  - url: ${file}\n    sha512: ${digest}\n    size: ${bytes.length}\npath: ${file}\nsha512: ${digest}\n`);
   const staged = await stageComexArtifacts(source, version, "linux", destination);
   assert.deepEqual(staged.sort(), ["dev-linux.yml", file].sort());

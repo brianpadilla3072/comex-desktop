@@ -9,7 +9,15 @@ import { parseRecoveryManifest, selectRecoveryArtifact } from "../../apps/deskto
 const manifests = { win: "latest.yml", linux: "latest-linux.yml" };
 const devManifests = { win: "dev.yml", linux: "dev-linux.yml" };
 
+<<<<<<< ours
 /** Dev-channel builds carry a `-dev.N` suffix and electron-builder emits `dev*.yml`. */
+=======
+/**
+ * electron-builder always emits the `latest*.yml` pair (even for prerelease
+ * versions, in `--publish never` builds); the channel rename happens here, at
+ * staging time, so dev builds publish `dev*.yml` for the dev feed.
+ */
+>>>>>>> theirs
 export function channelManifests(version) {
   return version.includes("-dev.") ? devManifests : manifests;
 }
@@ -27,9 +35,16 @@ export async function stageComexArtifacts(source, version, target, destination) 
   const manifestsForVersion = channelManifests(version);
   const targets = target === "all" ? Object.keys(manifestsForVersion) : [target];
   const staged = new Set();
+  const stagedManifests = [];
   for (const platformTarget of targets) {
+<<<<<<< ours
     const manifest = manifestsForVersion[platformTarget];
     if (!manifest) throw new Error(`Unsupported release target: ${platformTarget}`);
+=======
+    const manifest = manifests[platformTarget];
+    const stagedManifest = manifestsForVersion[platformTarget];
+    if (!manifest || !stagedManifest) throw new Error(`Unsupported release target: ${platformTarget}`);
+>>>>>>> theirs
     const raw = await readFile(path.join(source, manifest), "utf8");
     const manifestVersion = /^version:\s*['"]?([\d.]+(?:-dev\.\d+)?)['"]?\s*$/m.exec(raw)?.[1];
     if (manifestVersion !== version) throw new Error(`${manifest}: release version does not match ${version}.`);
@@ -41,7 +56,8 @@ export async function stageComexArtifacts(source, version, target, destination) 
           version, platform: platformTarget === "win" ? "win32" : "linux", arch: "x64", distribution: "public",
         });
     if (!installer) throw new Error(`${manifest}: missing compatible Comex installer.`);
-    staged.add(manifest);
+    staged.add(stagedManifest);
+    stagedManifests.push([manifest, stagedManifest]);
     for (const file of files) {
       if (typeof file.url !== "string" || !/^[A-Za-z0-9._-]+$/.test(file.url) || file.url === "." || file.url === "..") {
         throw new Error(`${manifest}: artifact must be a local filename.`);
@@ -63,7 +79,10 @@ export async function stageComexArtifacts(source, version, target, destination) 
   }
   // Stage only after every required platform has passed verification.
   await mkdir(destination, { recursive: true });
-  for (const filename of staged) await copyFile(path.join(source, filename), path.join(destination, filename));
+  for (const filename of staged) {
+    const stagedManifest = stagedManifests.find(([, out]) => out === filename);
+    await copyFile(path.join(source, stagedManifest ? stagedManifest[0] : filename), path.join(destination, filename));
+  }
   return [...staged];
 }
 
