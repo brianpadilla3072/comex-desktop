@@ -7,6 +7,12 @@ import { fileURLToPath } from "node:url";
 import { parseRecoveryManifest, selectRecoveryArtifact } from "../../apps/desktop/electron/recovery.mjs";
 
 const manifests = { win: "latest.yml", linux: "latest-linux.yml" };
+const devManifests = { win: "dev.yml", linux: "dev-linux.yml" };
+
+/** Dev-channel builds carry a `-dev.N` suffix and electron-builder emits `dev*.yml`. */
+export function channelManifests(version) {
+  return version.includes("-dev.") ? devManifests : manifests;
+}
 
 async function sha512(filePath) {
   const hash = createHash("sha512");
@@ -17,19 +23,23 @@ async function sha512(filePath) {
 // Only verified installer files and their metadata leave the build job.
 // Never upload the unpacked app, debug YAML, or an incomplete platform feed.
 export async function stageComexArtifacts(source, version, target, destination) {
-  if (!/^1\.0\.\d+$/.test(version)) throw new Error("Expected a Comex 1.0.N release version.");
-  const targets = target === "all" ? Object.keys(manifests) : [target];
+  if (!/^1\.0\.\d+(-dev\.\d+)?$/.test(version)) throw new Error("Expected a Comex 1.0.N[-dev.N] release version.");
+  const manifestsForVersion = channelManifests(version);
+  const targets = target === "all" ? Object.keys(manifestsForVersion) : [target];
   const staged = new Set();
   for (const platformTarget of targets) {
-    const manifest = manifests[platformTarget];
+    const manifest = manifestsForVersion[platformTarget];
     if (!manifest) throw new Error(`Unsupported release target: ${platformTarget}`);
     const raw = await readFile(path.join(source, manifest), "utf8");
-    const manifestVersion = /^version:\s*['"]?([\d.]+)['"]?\s*$/m.exec(raw)?.[1];
+    const manifestVersion = /^version:\s*['"]?([\d.]+(?:-dev\.\d+)?)['"]?\s*$/m.exec(raw)?.[1];
     if (manifestVersion !== version) throw new Error(`${manifest}: release version does not match ${version}.`);
     const files = parseRecoveryManifest(raw);
-    const installer = selectRecoveryArtifact(files, {
-      version, platform: platformTarget === "win" ? "win32" : "linux", arch: "x64", distribution: "public",
-    });
+    // Recovery selection is stable-only by design; dev builds match their exact stamped version.
+    const installer = version.includes("-dev.")
+      ? files.find((file) => typeof file?.url === "string" && file.url.includes(`-${version}.`))
+      : selectRecoveryArtifact(files, {
+          version, platform: platformTarget === "win" ? "win32" : "linux", arch: "x64", distribution: "public",
+        });
     if (!installer) throw new Error(`${manifest}: missing compatible Comex installer.`);
     staged.add(manifest);
     for (const file of files) {

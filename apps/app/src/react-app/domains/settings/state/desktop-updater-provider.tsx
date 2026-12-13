@@ -11,6 +11,7 @@ import { useEnterpriseActivationRequired } from "../../cloud/enterprise-activati
 import { useBrandAppName } from "../../cloud/brand-theme";
 import { notifyAlert } from "../../../shell/notifications";
 import { useElectronUpdaterState } from "./electron-updater-state";
+import type { ReleaseChannel } from "../../../../app/types";
 
 function useUpdatePreference(key: string) {
   const [enabled, setEnabled] = useState(() => {
@@ -39,7 +40,7 @@ function useUpdater() {
   // Older Settings wrote "0" even when the user never touched the old opt-in.
   // Start the automatic-download default once, then retain future opt-outs.
   const [updateAutoDownload, setUpdateAutoDownload] = useUpdatePreference("openwork.react.settings.update-auto-download.v2");
-  const onReleaseChannelChange = useCallback((next: "stable" | "alpha") => {
+  const onReleaseChannelChange = useCallback((next: ReleaseChannel) => {
     local.setPrefs((previous) => ({ ...previous, releaseChannel: next }));
   }, [local.setPrefs]);
   const setError = useCallback((message: string | null) => {

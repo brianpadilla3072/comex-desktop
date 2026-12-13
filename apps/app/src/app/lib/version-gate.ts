@@ -135,7 +135,7 @@ export function resolveDesktopUpdateChannel(
   channel: ReleaseChannel,
   desktopConfig: DenDesktopConfig | null | undefined,
 ): ReleaseChannel {
-  return channel === "alpha" && !isAlphaChannelAllowedByDesktopConfig(desktopConfig)
+  return (channel === "alpha" || channel === "dev") && !isAlphaChannelAllowedByDesktopConfig(desktopConfig)
     ? "stable"
     : channel;
 }

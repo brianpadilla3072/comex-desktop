@@ -22,7 +22,7 @@ import type {
   StartupPreference,
 } from "../../../../app/types";
 import type { OpencodeExecutionSnapshot } from "../../../../app/lib/desktop-types";
-import { formatRelativeTime, isDesktopRuntime } from "../../../../app/utils";
+import { formatRelativeTime, isDesktopRuntime, isMacPlatform } from "../../../../app/utils";
 import { t } from "../../../../i18n";
 import {
   AlertDialog,
@@ -1123,18 +1123,28 @@ export function DebugView(props: DebugViewProps) {
               </div>
             </div>
             <div className="rounded-full border border-dls-border bg-dls-sidebar/50 px-2.5 py-1 text-[11px] font-medium text-dls-secondary">
-              {props.electronAlphaUpdaterChannel === "alpha" ? t("secondary_ui.debug.channel_alpha") : t("secondary_ui.debug.channel_stable")}
+              {props.electronAlphaUpdaterChannel === "alpha" ? t("secondary_ui.debug.channel_alpha") : props.electronAlphaUpdaterChannel === "dev" ? t("secondary_ui.debug.channel_dev") : t("secondary_ui.debug.channel_stable")}
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {isMacPlatform() ? (
+              <Button
+                variant={props.electronAlphaUpdaterChannel === "alpha" ? "secondary" : "outline"}
+                size="sm"
+                onClick={() => void props.onSetElectronAlphaUpdaterChannel("alpha")}
+                disabled={props.electronAlphaUpdaterBusy}
+              >
+                {t("secondary_ui.debug.use_alpha_feed")}
+              </Button>
+            ) : null}
             <Button
-              variant={props.electronAlphaUpdaterChannel === "alpha" ? "secondary" : "outline"}
+              variant={props.electronAlphaUpdaterChannel === "dev" ? "secondary" : "outline"}
               size="sm"
-              onClick={() => void props.onSetElectronAlphaUpdaterChannel("alpha")}
+              onClick={() => void props.onSetElectronAlphaUpdaterChannel("dev")}
               disabled={props.electronAlphaUpdaterBusy}
             >
-              {t("secondary_ui.debug.use_alpha_feed")}
+              {t("secondary_ui.debug.use_dev_feed")}
             </Button>
             <Button
               variant={props.electronAlphaUpdaterChannel === "stable" ? "secondary" : "outline"}
@@ -1156,7 +1166,8 @@ export function DebugView(props: DebugViewProps) {
 
           <div className="text-[11px] text-dls-secondary">
             {t("secondary_ui.debug.alpha_feed")} <span className="font-mono">alpha-macos-latest/latest-mac.yml</span>. {t("secondary_ui.debug.stable_feed")}{" "}
-            <span className="font-mono">releases/latest/download/latest-mac.yml</span>.
+            <span className="font-mono">releases/latest/download/latest-mac.yml</span>. {t("secondary_ui.debug.dev_feed")}{" "}
+            <span className="font-mono">releases/download/dev-latest/dev.yml</span>.
           </div>
 
           {props.electronAlphaUpdaterStatus ? (

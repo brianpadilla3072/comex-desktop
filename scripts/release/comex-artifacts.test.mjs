@@ -70,6 +70,24 @@ test("does not stage a partial release when the other platform is missing", asyn
   await assert.rejects(readdir(f.destination), /ENOENT/);
 });
 
+test("stages a dev-channel Linux build from dev-linux.yml by exact version", async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "comex-release-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const source = path.join(root, "source");
+  const destination = path.join(root, "staged");
+  await mkdir(source);
+  const version = "1.0.23-dev.1";
+  const file = `openwork-linux-x86_64-${version}.AppImage`;
+  const bytes = Buffer.from("fixture dev installer");
+  const digest = createHash("sha512").update(bytes).digest("base64");
+  await writeFile(path.join(source, file), bytes);
+  await writeFile(path.join(source, "dev-linux.yml"),
+    `version: ${version}\nfiles:\n  - url: ${file}\n    sha512: ${digest}\n    size: ${bytes.length}\npath: ${file}\nsha512: ${digest}\n`);
+  const staged = await stageComexArtifacts(source, version, "linux", destination);
+  assert.deepEqual(staged.sort(), ["dev-linux.yml", file].sort());
+  assert.deepEqual(await readFile(path.join(destination, file)), bytes);
+});
+
 test("stages both complete platforms together", async (t) => {
   const win = await fixture(t);
   const linux = await fixture(t, "linux");

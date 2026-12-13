@@ -84,7 +84,7 @@ function fakeUpdaterHarness({ version, platform, manualNativeStaging }) {
 /**
  * @param {{ version: string, platform?: string, manualNativeStaging?: boolean, nativeStagingTimeoutMs?: number, assertActivation?: () => void }} options
  */
-async function registerFakeUpdaterIpc({ version, platform = "linux", manualNativeStaging = false, nativeStagingTimeoutMs, assertActivation }, { arch = process.arch, runningUnderARM64Translation = false } = {}) {
+async function registerFakeUpdaterIpc({ version, appVersion = "0.17.0", platform = "linux", manualNativeStaging = false, nativeStagingTimeoutMs, assertActivation }, { arch = process.arch, runningUnderARM64Translation = false } = {}) {
   const tempDir = mkdtempSync(path.join(os.tmpdir(), "openwork-updater-test-"));
   const handlers = new Map();
   const harness = fakeUpdaterHarness({ version, platform, manualNativeStaging });
@@ -100,7 +100,7 @@ async function registerFakeUpdaterIpc({ version, platform = "linux", manualNativ
   const controls = registerIsolatedUpdaterIpc({
     app: {
       isPackaged: true,
-      getVersion: () => "0.17.0",
+      getVersion: () => appVersion,
       runningUnderARM64Translation,
       getPath: (key) => path.join(tempDir, key),
     },
@@ -864,6 +864,38 @@ describe("metadata-only updater checks", () => {
       assert.deepEqual(calls, ["download", "nativeCheck"]);
       assert.deepEqual(await handlers.get("openwork:updater:installAndRestart")(), { ok: true });
       assert.deepEqual(calls, ["download", "nativeCheck", "quitAndInstall"]);
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("dev builds track the dev feed by default; an explicit choice overrides it", async () => {
+    const { tempDir, handlers, updater, feeds } = await registerFakeUpdaterIpc({
+      version: "1.0.23-dev.2", appVersion: "1.0.23-dev.1", platform: "linux",
+    });
+    try {
+      const check = handlers.get("openwork:updater:check");
+      const auto = await check(null);
+      assert.equal(auto.channel, "dev");
+      assert.equal(auto.available, true);
+      assert.equal(updater.allowPrerelease, true);
+      assert.equal(feeds.at(-1).url, "https://github.com/brianpadilla3072/comex-desktop/releases/download/dev-latest");
+      const setChannel = handlers.get("openwork:updater:setChannel");
+      assert.equal((await setChannel(null, "stable")).channel, "stable");
+      assert.equal((await setChannel(null, "dev")).channel, "dev");
+      assert.equal((await check(null)).channel, "dev");
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("stable builds keep the stable default even when no channel was ever stored", async () => {
+    const { tempDir, handlers } = await registerFakeUpdaterIpc({
+      version: "1.0.23", appVersion: "1.0.22", platform: "linux",
+    });
+    try {
+      const result = await handlers.get("openwork:updater:check")(null);
+      assert.equal(result.channel, "stable");
     } finally {
       await rm(tempDir, { recursive: true, force: true });
     }

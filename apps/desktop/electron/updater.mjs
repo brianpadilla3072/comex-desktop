@@ -26,28 +26,34 @@ const ELECTRON_UPDATER_CHANNEL_FILENAME = "electron-updater-channel.v1.json";
 // (e.g. "35.7.5") instead of the OpenWork app version. Read from
 // package.json so the UI always shows the correct version.
 const __updater_dirname = path.dirname(fileURLToPath(import.meta.url));
-let _cachedAppVersion = null;
+// Keyed by app object: a module-level cache would leak one app's version into
+// another (tests register several fake apps in one process).
+const _cachedAppVersions = new WeakMap();
 export function resolveAppVersion(app) {
-  if (_cachedAppVersion) return _cachedAppVersion;
+  const cached = typeof app === "object" && app !== null ? _cachedAppVersions.get(app) : undefined;
+  if (cached) return cached;
   const electronVersion = app.getVersion();
+  let resolved = electronVersion;
   // If packaged, app.getVersion() is correct (set by electron-builder).
-  if (app.isPackaged) {
-    _cachedAppVersion = electronVersion;
-    return electronVersion;
+  if (!app.isPackaged) {
+    // In dev, read from package.json.
+    try {
+      const pkgPath = path.resolve(__updater_dirname, "..", "package.json");
+      const pkg = packageVersionSchema.parse(JSON.parse(readFileSync(pkgPath, "utf8")));
+      resolved = pkg.version || electronVersion;
+    } catch {
+      resolved = electronVersion;
+    }
   }
-  // In dev, read from package.json.
-  try {
-    const pkgPath = path.resolve(__updater_dirname, "..", "package.json");
-    const pkg = packageVersionSchema.parse(JSON.parse(readFileSync(pkgPath, "utf8")));
-    _cachedAppVersion = pkg.version || electronVersion;
-  } catch {
-    _cachedAppVersion = electronVersion;
-  }
-  return _cachedAppVersion;
+  if (typeof app === "object" && app !== null) _cachedAppVersions.set(app, resolved);
+  return resolved;
 }
 const ELECTRON_UPDATER_FEEDS = Object.freeze({
   stable: "https://github.com/brianpadilla3072/comex-desktop/releases/latest/download",
   alpha: "https://github.com/brianpadilla3072/comex-desktop/releases/download/alpha-macos-latest",
+  // Rolling prerelease feed for builds stamped from the dev branch (version *-dev.N):
+  // the workflow retargets this tag to the newest published dev release.
+  dev: "https://github.com/brianpadilla3072/comex-desktop/releases/download/dev-latest",
 });
 
 // Dev builds read their version from package.json.
@@ -73,9 +79,13 @@ const evalRecoveryCandidateSchema = z.object({
   artifactUrl: z.string(),
 });
 
-function normalizeElectronUpdaterChannel(value, manifestChannel = "latest") {
+function normalizeElectronUpdaterChannel(value, manifestChannel = "latest", currentVersion = null) {
   if (manifestChannel !== "latest") return "stable";
+  if (value === "dev") return "dev";
   if (value === "alpha" && process.platform === "darwin") return "alpha";
+  // No explicit choice stored: dev builds (stamped *-dev.N) track the dev feed on their own,
+  // everything else stays on stable. An explicit choice above always wins over this default.
+  if (value === undefined && typeof currentVersion === "string" && currentVersion.includes("-dev")) return "dev";
   return "stable";
 }
 
@@ -87,14 +97,14 @@ async function readElectronUpdaterChannel(app, manifestChannel = "latest") {
   try {
     const raw = await readFile(electronUpdaterChannelPath(app), "utf8");
     const parsed = updaterChannelFileSchema.safeParse(JSON.parse(raw));
-    return normalizeElectronUpdaterChannel(parsed.success ? parsed.data.channel : undefined, manifestChannel);
+    return normalizeElectronUpdaterChannel(parsed.success ? parsed.data.channel : undefined, manifestChannel, resolveAppVersion(app));
   } catch {
-    return "stable";
+    return normalizeElectronUpdaterChannel(undefined, manifestChannel, resolveAppVersion(app));
   }
 }
 
 async function writeElectronUpdaterChannel(app, channel, manifestChannel = "latest") {
-  const normalized = normalizeElectronUpdaterChannel(channel, manifestChannel);
+  const normalized = normalizeElectronUpdaterChannel(channel, manifestChannel, resolveAppVersion(app));
   const outputPath = electronUpdaterChannelPath(app);
   await mkdir(path.dirname(outputPath), { recursive: true });
   await writeFile(
@@ -247,13 +257,13 @@ async function applyElectronUpdaterFeed(
   allowOlder = false,
   channelOverride,
 ) {
+  const currentVersion = resolveAppVersion(app);
   const channel = channelOverride === undefined
     ? await readElectronUpdaterChannel(app, manifestChannel)
-    : normalizeElectronUpdaterChannel(channelOverride, manifestChannel);
+    : normalizeElectronUpdaterChannel(channelOverride, manifestChannel, currentVersion);
   if (targetVersion && channel !== "stable") {
     throw new Error("Version-specific update feeds are supported only on the stable channel.");
   }
-  const currentVersion = resolveAppVersion(app);
   const state = targetVersion
     ? {
         channel,
@@ -261,7 +271,7 @@ async function applyElectronUpdaterFeed(
         currentVersion,
       }
     : updaterChannelState(app, channel, null, manifestChannel);
-  updater.allowPrerelease = state.channel === "alpha";
+  updater.allowPrerelease = state.channel === "alpha" || state.channel === "dev";
   // Moving from alpha back to stable can be a semver downgrade; still show
   // the latest stable so users can return to the stable channel deliberately.
   updater.allowDowngrade = state.channel === "stable" && (!targetVersion || allowOlder);

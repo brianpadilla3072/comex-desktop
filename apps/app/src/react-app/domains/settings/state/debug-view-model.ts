@@ -1024,7 +1024,7 @@ export function useDebugViewModel(options: UseDebugViewModelOptions) {
       onRevealElectronMigrationBackup,
       onPrepareElectronMigrationSnapshot,
       onInstallElectronPreviewFromTauri,
-      electronAlphaUpdaterAvailable: isElectronRuntime() && isMacPlatform(),
+      electronAlphaUpdaterAvailable: isElectronRuntime(),
       electronAlphaUpdaterBusy,
       electronAlphaUpdaterStatus,
       electronAlphaUpdaterChannel,

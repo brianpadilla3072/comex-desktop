@@ -22,6 +22,14 @@ on:
         description: 'Versión opcional 1.0.N. Si se deja vacío se reemplaza la última publicada (sin bump).'
         required: false
         type: string
+      channel:
+        description: 'Canal: stable publica la última versión en main; dev publica un prerelease rodante (dev-latest) desde dev.'
+        required: false
+        type: choice
+        default: stable
+        options:
+          - stable
+          - dev
 
 permissions:
   contents: read
@@ -33,7 +41,7 @@ concurrency:
 
 jobs:
   prepare:
-    if: github.repository == 'brianpadilla3072/comex-desktop' && github.ref == 'refs/heads/main'
+    if: github.repository == 'brianpadilla3072/comex-desktop' && (github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.channel == 'dev' && github.ref == 'refs/heads/dev'))
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.release.outputs.version }}
@@ -44,10 +52,26 @@ jobs:
         id: release
         env:
           INPUT_VERSION: ${{ inputs.version }}
+          INPUT_CHANNEL: ${{ inputs.channel }}
         with:
           script: |
             const input = (process.env.INPUT_VERSION || '').trim().replace(/^v/, '');
+            const channel = (process.env.INPUT_CHANNEL || 'stable').trim();
             let version = input;
+            let tag;
+            if (channel === 'dev') {
+              if (input && !/^1\.0\.\d+-dev\.\d+$/.test(input)) {
+                throw new Error(`Invalid dev version "${input}"; expected 1.0.N-dev.M.`);
+              }
+              if (!version) {
+                const releases = await github.paginate(github.rest.repos.listReleases, { ...context.repo, per_page: 100 });
+                const stablePatches = releases
+                  .filter(release => !release.draft && !release.prerelease && /^v1\.0\.(\d+)$/.test(release.tag_name))
+                  .map(release => Number(/^v1\.0\.(\d+)$/.exec(release.tag_name)[1]));
+                version = `1.0.${(stablePatches.length ? Math.max(...stablePatches) : 0) + 1}-dev.${context.runNumber}`;
+              }
+              tag = 'dev-latest';
+            }
             if (!version) {
               // Replace-in-place policy: a normal run rebuilds the newest published
               // release instead of minting a new version number. Bump only when the
@@ -61,10 +85,10 @@ jobs:
               }
             }
             version = version || `1.0.${context.runNumber}`;
-            if (!/^1\.0\.\d+$/.test(version)) {
+            if (channel !== 'dev' && !/^1\.0\.\d+$/.test(version)) {
               throw new Error(`Invalid release version "${version}"; expected 1.0.N.`);
             }
-            const tag = `v${version}`;
+            if (!tag) tag = `v${version}`;
             core.setOutput('version', version);
             core.setOutput('tag', tag);
             let release;
@@ -92,7 +116,7 @@ jobs:
             }
 
   validate:
-    if: github.repository == 'brianpadilla3072/comex-desktop' && github.ref == 'refs/heads/main'
+    if: github.repository == 'brianpadilla3072/comex-desktop' && (github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.channel == 'dev' && github.ref == 'refs/heads/dev'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -154,6 +178,7 @@ jobs:
         shell: bash
     env:
       RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+      RELEASE_CHANNEL: ${{ inputs.channel }}
       TARGET: ${{ matrix.triple }}
       PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: 'false'
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -323,5 +348,9 @@ jobs:
             require('node:fs').writeFileSync('verified-assets/comex-release.json', JSON.stringify(metadata, null, 2) + '\n');
       - name: Upload complete release
         run: gh release upload "$RELEASE_TAG" verified-assets/* --clobber
-      - name: Publish after both platforms succeeded
+      - name: Publish stable release
+        if: env.RELEASE_CHANNEL != 'dev'
         run: gh release edit "$RELEASE_TAG" --draft=false --latest
+      - name: Publish dev prerelease (rolling dev-latest)
+        if: env.RELEASE_CHANNEL == 'dev'
+        run: gh release edit "$RELEASE_TAG" --draft=false --prerelease

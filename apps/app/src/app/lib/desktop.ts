@@ -1,4 +1,5 @@
 import type { DesktopAgentPermissionRule } from "@openwork/types/den/desktop-policies";
+import type { ReleaseChannel } from "../types";
 import { nativeDeepLinkEvent } from "./deep-link-bridge";
 
 export type * from "./desktop-types";
@@ -173,16 +174,16 @@ declare global {
       };
       updater?: {
         getChannel?: () => Promise<{
-          channel: "stable" | "alpha";
+          channel: ReleaseChannel;
           feedUrl: string;
           currentVersion: string;
         }>;
-        setChannel?: (channel: "stable" | "alpha") => Promise<{
-          channel: "stable" | "alpha";
+        setChannel?: (channel: ReleaseChannel) => Promise<{
+          channel: ReleaseChannel;
           feedUrl: string;
           currentVersion: string;
         }>;
-        check?: (channel?: "stable" | "alpha", targetVersion?: string, options?: { preserveStaged?: boolean }) => Promise<{
+        check?: (channel?: ReleaseChannel, targetVersion?: string, options?: { preserveStaged?: boolean }) => Promise<{
           available: boolean;
           currentVersion?: string;
           totalBytes?: number | null;
@@ -190,7 +191,7 @@ declare global {
           latestVersion?: string | null;
           releaseDate?: string | null;
           releaseNotes?: unknown;
-          channel?: "stable" | "alpha";
+          channel?: ReleaseChannel;
           feedUrl?: string;
           reason?: string;
         }>;
