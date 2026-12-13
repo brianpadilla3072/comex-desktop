@@ -1,5 +1,6 @@
 /** @jsxImportSource react */
 import { orderResourceCardTargets, SessionResourcesCard } from "./session-resources-card";
+import { useSpecialistApplications } from "@/react-app/domains/specialists/provider";
 import { openMemberApiKeyDialog } from "../../connections/member-api-key-dialog";
 import { childOrigin, rememberChildOrigin, prepareChildReturn, consumeChildReturn, registerChildDraftPersistence } from "@/lib/child-navigation";
 import { remoteSessionRouteId } from "@/lib/remote-session-route";
@@ -1174,6 +1175,19 @@ function uncopiedChatReason(error: unknown): string | undefined {
 
 export function SessionSurface(props: SessionSurfaceProps) {
   const [sourcesMenuHost, setSourcesMenuHost] = useState<HTMLDivElement | null>(null);
+  // The floating card's scheduled-tasks section reads the active application's tasks (only
+  // while the card itself is enabled; undefined keeps the section hidden when the feature is off).
+  const specialist = useSpecialistApplications();
+  const scheduledTasksQuery = useQuery({
+    queryKey: ["specialist-tasks-card", props.client?.baseUrl, specialist?.active?.id],
+    queryFn: () => props.client!.getSpecialistTasks(specialist!.active!.id),
+    enabled: !!props.resourceCardEnabled && !!props.client && !!specialist?.active?.id && specialist.catalog?.scheduledTasksEnabled === true,
+    retry: false, staleTime: 15_000, refetchInterval: 15_000,
+  });
+  const cardScheduledTasks = scheduledTasksQuery.data
+    ? scheduledTasksQuery.data.tasks.filter(task => task.enabled || task.running)
+        .sort((a, b) => (a.nextRunAt ?? Number.MAX_SAFE_INTEGER) - (b.nextRunAt ?? Number.MAX_SAFE_INTEGER))
+    : undefined;
   const local = useLocal();
   const { config: shellConfig } = useShellConfig();
   const showThinking = local.prefs.showThinking;
@@ -4070,6 +4084,8 @@ export function SessionSurface(props: SessionSurfaceProps) {
       {props.resourceCardEnabled && props.onAddResourceResult && props.onViewSources ? (
         <div className="absolute right-2 top-2 z-10 hidden w-[300px] @min-[1100px]:block">
           <SessionResourcesCard
+            scheduledTasks={cardScheduledTasks}
+            onOpenScheduledTasks={() => specialist?.library()}
             agents={props.onOpenAgents && conversationAgentTasks(renderedMessages).length ? <AgentActivityMap key={historyViewOwner} presentation="summary" messages={renderedMessages} workspaceId={props.workspaceId} owner={historyViewOwner} parentTitle={props.sessionTitle ?? "Conversación principal"} parentActive={subagentTrackerParentActive} syncDegraded={runSyncHealth.degraded} readChild={readAgentMessages} onOpenWorkspace={() => props.onOpenAgents?.()} /> : undefined}
             messages={renderedMessages}
             targets={orderResourceCardTargets(verifiedOpenTargets, props.resourceCardTargets ?? [])}

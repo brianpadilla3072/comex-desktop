@@ -2,8 +2,9 @@
 import { useComexWorkspaceEnabled } from "../../cloud/desktop-config-provider";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, FileText, Globe, RefreshCw } from "lucide-react";
-import { OpenworkServerError, type OpenworkServerClient } from "@/app/lib/openwork-server";
+import { BookOpen, Clock, FileText, Globe, Link, Plus, RefreshCw } from "lucide-react";
+import { OpenworkServerError, type OpenworkServerClient, type SpecialistTaskSchedule } from "@/app/lib/openwork-server";
+import { useSpecialistApplications } from "@/react-app/domains/specialists/provider";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -18,6 +19,18 @@ import { ConversationIsolationPanel } from "./task-isolation-panel";
 import { readMemoryDraft, writeMemoryDraft } from "./memory-draft";
 
 const projectPath = "comex/estado.md";
+
+/** Terse schedule label for the panel's task rows (the name ellipsizes before this). */
+function scheduleShortLabel(schedule: SpecialistTaskSchedule): string {
+  const clock = `${String(schedule.hour ?? 0).padStart(2, "0")}:${String(schedule.minute ?? 0).padStart(2, "0")}`;
+  if (schedule.kind === "interval") return schedule.everyMinutes !== undefined && schedule.everyMinutes >= 60
+    ? `Cada ${Math.round(schedule.everyMinutes / 60 * 10) / 10} h`
+    : `Cada ${schedule.everyMinutes ?? 0} min`;
+  if (schedule.kind === "daily") return `Diaria ${clock}`;
+  if (schedule.kind === "weekly") return `Semanal ${clock}`;
+  if (schedule.kind === "monthly") return `Día ${schedule.dayOfMonth ?? 1} ${clock}`;
+  return "Una vez";
+}
 const memoryEmpty = "# Notas de esta sesión\n\n## Objetivo\n\n## Avances y decisiones\n\n## Próximo paso\n";
 
 export function ComexProjectPanel({ client, workspaceId, sessionId, onOpenTarget, onOpenBrowser }: {
@@ -27,6 +40,17 @@ export function ComexProjectPanel({ client, workspaceId, sessionId, onOpenTarget
   const referenceLayout = useComexWorkspaceEnabled();
   const features = useQuery({ queryKey: ["comex-feature", client.baseUrl], queryFn: () => client.getComexFeatures(), retry: false, staleTime: 15_000, refetchInterval: 15_000 });
   const files = useQuery({ queryKey: ["comex-files", client.baseUrl, workspaceId], queryFn: () => client.listWorkspaceFiles(workspaceId), refetchInterval: 15_000, retry: false });
+  const specialist = useSpecialistApplications();
+  const scheduledTasksEnabled = referenceLayout && !!specialist?.active?.id && specialist.catalog?.scheduledTasksEnabled === true;
+  const scheduledTasks = useQuery({
+    queryKey: ["specialist-tasks-panel", client.baseUrl, specialist?.active?.id],
+    queryFn: () => client.getSpecialistTasks(specialist!.active!.id),
+    enabled: scheduledTasksEnabled, refetchInterval: 15_000, retry: false, staleTime: 15_000,
+  });
+  const [allScheduledTasks, setAllScheduledTasks] = useState(false);
+  const scheduled = (scheduledTasks.data?.tasks ?? [])
+    .filter(task => task.enabled || task.running)
+    .sort((a, b) => (a.nextRunAt ?? Number.MAX_SAFE_INTEGER) - (b.nextRunAt ?? Number.MAX_SAFE_INTEGER));
   const [allResults, setAllResults] = useState(false);
   const [allSources, setAllSources] = useState(false);
   const [mode, setMode] = useState<"project" | "session">("project");
@@ -44,13 +68,28 @@ export function ComexProjectPanel({ client, workspaceId, sessionId, onOpenTarget
       {files.isLoading ? <div role="status" aria-label="Buscando archivos del proyecto" className="space-y-2"><Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" /></div> : files.isError ? <p role="alert" className="text-xs text-muted-foreground">No pude leer los archivos. Vuelve a intentar con Actualizar archivos.</p> : !results.length ? <p className="text-xs text-muted-foreground">Todavía no hay documentos. Pide el informe o la planilla en el chat.</p> : <ul className="space-y-1">{(referenceLayout && !allResults ? results.slice(0, 5) : results).map(item => <li key={item.path}><Button variant="ghost" className="w-full justify-start gap-2 rounded-lg text-left" onClick={() => openFile(item.path)}><FileText className="shrink-0" /><span className="truncate">{item.path.split("/").pop()}</span></Button></li>)}</ul>}
       {referenceLayout && results.length > 5 ? <Button variant="ghost" size="sm" className="mt-2 text-muted-foreground" onClick={() => setAllResults(value => !value)}>{allResults ? "Mostrar menos" : `Ver todos (${results.length})`}</Button> : null}
     </section>
-    <section>
-      <h2 className="mb-2 text-sm font-medium">{referenceLayout ? "Fuentes" : "Fuentes y cumplimiento"}</h2>
-      {!sources.length && <p className="text-xs text-muted-foreground">Los registros de fuentes y requisitos aparecerán cuando se guarden.</p>}
-      {(referenceLayout && !allSources ? sources.slice(0, 3) : sources).map(item => <Button key={item.path} variant="ghost" className="w-full justify-start gap-2 rounded-lg" onClick={() => openFile(item.path)}><BookOpen /><span className="truncate">{item.path}</span></Button>)}
-      {referenceLayout && sources.length > 3 ? <Button variant="ghost" size="sm" className="mt-2 text-muted-foreground" onClick={() => setAllSources(value => !value)}>{allSources ? "Mostrar menos" : `Ver todas (${sources.length})`}</Button> : null}
+    {scheduledTasksEnabled && scheduledTasks.isSuccess ? <section aria-label="Tareas programadas">
+      <div className="mb-1 flex h-6 items-center text-xs font-medium text-dls-secondary">Tareas programadas</div>
+      {!scheduled.length && <p className="px-1 py-1 text-xs text-dls-secondary">Sin tareas programadas</p>}
+      {(allScheduledTasks ? scheduled : scheduled.slice(0, 3)).map(task => <Button key={task.id} variant="ghost" className="h-8 w-full justify-start gap-2.5 rounded-md px-1 text-sm font-normal text-dls-secondary hover:text-dls-text" title={task.name} onClick={() => specialist?.library()}><Clock strokeWidth={1.5} className="size-4 shrink-0 text-dls-text" /><span className="min-w-0 flex-1 truncate text-left">{task.name}</span><span className="shrink-0 text-xs text-dls-secondary">{task.running ? "En curso" : scheduleShortLabel(task.schedule)}</span></Button>)}
+      {scheduled.length > 3 ? <Button variant="ghost" className="mt-1 h-7 gap-2.5 rounded-md px-1 text-xs font-normal text-dls-secondary hover:text-dls-text" onClick={() => setAllScheduledTasks(value => !value)}><Link strokeWidth={1.5} className="size-4" />{allScheduledTasks ? "Ver menos" : "Ver todo"}</Button> : null}
+    </section> : null}
+    {referenceLayout ? <section aria-label="Fuentes">
+      {/* Same compact card look as the session resources card: small header with the add
+          button, up to three icon+name rows, then «Ver todo» when there is more. */}
+      <div className="mb-1 flex h-6 items-center justify-between text-xs font-medium text-dls-secondary">Fuentes
+        {onOpenBrowser ? <Button variant="ghost" size="icon" className="size-6 rounded-full text-dls-secondary hover:text-dls-text" aria-label="Agregar fuentes desde el navegador" title="Agregar fuentes desde el navegador" onClick={onOpenBrowser}><Plus strokeWidth={1.5} className="size-4" /></Button> : null}
+      </div>
+      {!sources.length && <p className="px-1 py-1 text-xs text-dls-secondary">Sin fuentes</p>}
+      {(allSources ? sources : sources.slice(0, 3)).map(item => <Button key={item.path} variant="ghost" className="h-8 w-full justify-start gap-2.5 rounded-md px-1 text-sm font-normal text-dls-secondary hover:text-dls-text" title={item.path} onClick={() => openFile(item.path)}><BookOpen strokeWidth={1.5} className="size-4 shrink-0 text-dls-text" /><span className="min-w-0 truncate">{item.path.split("/").pop()}</span></Button>)}
+      {sources.length > 3 ? <Button variant="ghost" className="mt-1 h-7 gap-2.5 rounded-md px-1 text-xs font-normal text-dls-secondary hover:text-dls-text" onClick={() => setAllSources(value => !value)}><Link strokeWidth={1.5} className="size-4" />{allSources ? "Ver menos" : "Ver todo"}</Button> : null}
       {onOpenBrowser && <Button variant="ghost" className="mt-2 w-full justify-start gap-2 rounded-lg" onClick={onOpenBrowser}><Globe />Abrir navegador</Button>}
-    </section>
+    </section> : <section>
+      <h2 className="mb-2 text-sm font-medium">Fuentes y cumplimiento</h2>
+      {!sources.length && <p className="text-xs text-muted-foreground">Los registros de fuentes y requisitos aparecerán cuando se guarden.</p>}
+      {sources.map(item => <Button key={item.path} variant="ghost" className="w-full justify-start gap-2 rounded-lg" onClick={() => openFile(item.path)}><BookOpen /><span className="truncate">{item.path}</span></Button>)}
+      {onOpenBrowser && <Button variant="ghost" className="mt-2 w-full justify-start gap-2 rounded-lg" onClick={onOpenBrowser}><Globe />Abrir navegador</Button>}
+    </section>}
     <ProjectDisclosure collapsible={referenceLayout} title="Herramientas del proyecto" legacyTitle=""><div className="flex flex-col gap-5">
     {!features.isError && features.data?.taskContinuity && <TaskContinuityPanel key={`${workspaceId}:${sessionId}`} client={client} workspaceId={workspaceId} sessionId={sessionId} />}
     {!features.isError && features.data?.comexContinuity && <ComexContinuityPanel key={`${workspaceId}:${sessionId}`} client={client} workspaceId={workspaceId} sessionId={sessionId} />}

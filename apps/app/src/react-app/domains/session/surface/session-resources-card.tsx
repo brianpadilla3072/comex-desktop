@@ -1,6 +1,7 @@
 import { useState, type Ref, type ReactNode } from "react";
 import type { UIMessage } from "ai";
-import { Blocks, FileSpreadsheet, FileText, Globe, Link, Plus } from "lucide-react";
+import { Blocks, Clock, FileSpreadsheet, FileText, Globe, Link, Plus } from "lucide-react";
+import type { SpecialistTask, SpecialistTaskSchedule } from "@/app/lib/openwork-server";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { deriveOpenTargets, type OpenTarget } from "../artifacts/open-target";
@@ -25,10 +26,45 @@ export function orderResourceCardTargets(verified: OpenTarget[], cardTargets: Op
   ];
 }
 
+/** Terse schedule label for a task card's «when» line. */
+function scheduleShortLabel(schedule: SpecialistTaskSchedule): string {
+  const clock = `${String(schedule.hour ?? 0).padStart(2, "0")}:${String(schedule.minute ?? 0).padStart(2, "0")}`;
+  if (schedule.kind === "interval") return schedule.everyMinutes !== undefined && schedule.everyMinutes >= 60
+    ? `Cada ${Math.round(schedule.everyMinutes / 60 * 10) / 10} h`
+    : `Cada ${schedule.everyMinutes ?? 0} min`;
+  if (schedule.kind === "daily") return `Diaria ${clock}`;
+  if (schedule.kind === "weekly") return `Semanal ${clock}`;
+  if (schedule.kind === "monthly") return `Día ${schedule.dayOfMonth ?? 1} ${clock}`;
+  return "Una vez";
+}
+
+function taskWhenLine(task: SpecialistTask): string {
+  if (task.running) return "En curso ahora";
+  const label = scheduleShortLabel(task.schedule);
+  if (task.nextRunAt === null) return label;
+  const when = new Date(task.nextRunAt);
+  const now = new Date();
+  const tomorrow = new Date(now);
+  tomorrow.setDate(now.getDate() + 1);
+  const time = when.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
+  const day = when.toDateString() === now.toDateString() ? "hoy"
+    : when.toDateString() === tomorrow.toDateString() ? "mañana"
+    : when.toLocaleDateString("es-AR", { day: "numeric", month: "short" });
+  return `${label} · ${day} ${time}`;
+}
+
+function promptSummary(prompt: string): string {
+  const text = prompt.replace(/\s+/g, " ").trim();
+  return text.length > 110 ? `${text.slice(0, 110)}…` : text;
+}
+
 export function SessionResourcesCard(props: {
   agents?: ReactNode;
   messages: UIMessage[];
   targets: OpenTarget[];
+  /** Scheduled tasks of the active application; undefined hides the section (feature off). */
+  scheduledTasks?: SpecialistTask[];
+  onOpenScheduledTasks?: () => void;
   onOpen: (target: OpenTarget) => void;
   onAddResult: () => void;
   onViewSources: () => void;
@@ -55,6 +91,21 @@ export function SessionResourcesCard(props: {
   </Button>;
   return <>
     <aside aria-label="Resultados y fuentes" className="space-y-4 overflow-hidden rounded-[var(--dls-radius)] bg-dls-active p-4 text-dls-text" data-testid="session-resources-card">
+      {props.scheduledTasks ? <section aria-label="Tareas programadas">
+        <div className="mb-1 flex h-6 items-center text-xs font-medium text-dls-secondary">Tareas programadas</div>
+        {!props.scheduledTasks.length && <p className="px-1 py-1 text-xs text-dls-secondary">Sin tareas programadas</p>}
+        <div className="space-y-1">
+          {props.scheduledTasks.slice(0, 2).map(task => <Button key={task.id} variant="ghost" disabled={!props.onOpenScheduledTasks} onClick={() => props.onOpenScheduledTasks?.()} className="h-auto w-full justify-start gap-2.5 rounded-lg px-2 py-2 text-left hover:text-dls-text" title={task.name}>
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-foreground/10 text-dls-text" aria-hidden="true"><Clock strokeWidth={1.5} className="size-4" /></span>
+            <span className="min-w-0 flex-1 text-left">
+              <span className="block truncate text-sm font-normal text-dls-text">{task.name}</span>
+              <span className="block truncate text-xs text-dls-secondary">{taskWhenLine(task)}</span>
+              <span className="block text-xs font-normal text-dls-secondary line-clamp-2">{promptSummary(task.prompt)}</span>
+            </span>
+          </Button>)}
+        </div>
+        {props.scheduledTasks.length > 2 ? <p className="px-1 pt-1 text-xs text-dls-secondary">+{props.scheduledTasks.length - 2} más</p> : null}
+      </section> : null}
       <section aria-label="Resultados">
         <div className="mb-1 flex h-6 items-center justify-between text-xs font-medium text-dls-secondary">Resultados
           <Button variant="ghost" size="icon" className="size-6 rounded-full text-dls-secondary hover:text-dls-text" aria-label="Agregar resultado" onClick={props.onAddResult}><Plus strokeWidth={1.5} className="size-4" /></Button>

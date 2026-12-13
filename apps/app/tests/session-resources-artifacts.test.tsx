@@ -10,6 +10,7 @@ const { createRoot } = await import("react-dom/client");
 const { artifactPreview, openTargetFromArtifact, openTargetFromUrl } = await import("../src/react-app/domains/session/artifacts/open-target");
 type OpenTarget = import("../src/react-app/domains/session/artifacts/open-target").OpenTarget;
 const { orderResourceCardTargets, SessionResourcesCard } = await import("../src/react-app/domains/session/surface/session-resources-card");
+type SpecialistTask = import("../src/app/lib/openwork-server").SpecialistTask;
 const noop = () => {};
 
 let host: HTMLDivElement;
@@ -27,11 +28,13 @@ afterEach(async () => {
 });
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
-async function renderCard(targets: OpenTarget[], onOpen: (target: OpenTarget) => void) {
+async function renderCard(targets: OpenTarget[], onOpen: (target: OpenTarget) => void, scheduledTasks?: SpecialistTask[], onOpenScheduledTasks?: () => void) {
   await act(async () => root.render(
     <SessionResourcesCard
       messages={[]}
       targets={targets}
+      scheduledTasks={scheduledTasks}
+      onOpenScheduledTasks={onOpenScheduledTasks}
       onOpen={onOpen}
       onAddResult={noop}
       onViewSources={noop}
@@ -99,6 +102,38 @@ test("los artefactos entran en las tres filas visibles aunque el chat tenga arch
   expect(ordered.slice(0, 3).map(target => target.id)).toEqual([sheet.id, "file:a.ts", "file:b.ts"]);
   // The browser tab keeps its old place behind chat files.
   expect(ordered[ordered.length - 1]?.id).toBe(web.id);
+});
+
+test("la tarjeta muestra la tarea programada con reloj, cuándo corre y un resumen", async () => {
+  const at = Date.now() + 3_600_000;
+  const longPrompt = "Revisá el código de los cambios recientes de esta sesión en el workspace comex-desktop y reportá cada hallazgo con archivo y línea, sin tocar código salvo un arreglo mínimo y claro.";
+  const task: SpecialistTask = {
+    id: "task_once", name: "Cortar migración Rust a las 19:00 y guardar el relevo", prompt: longPrompt,
+    schedule: { kind: "once", at }, enabled: true, createdAt: 1, updatedAt: 1,
+    nextRunAt: at, lastRunAt: null, lastStatus: null, runs: 0, running: null,
+  };
+  let openedTasks = 0;
+  await renderCard([], noop, [task], () => { openedTasks += 1; });
+  const tasksSection = document.querySelector('section[aria-label="Tareas programadas"]');
+  const resultsSection = document.querySelector('section[aria-label="Resultados"]');
+  expect(tasksSection).toBeTruthy();
+  expect(resultsSection).toBeTruthy();
+  // Arriba de Resultados, como la tarjeta de referencia.
+  expect(tasksSection!.compareDocumentPosition(resultsSection!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  // Reloj gráfico + nombre truncable + cuándo corre + resumen recortado.
+  expect(tasksSection!.querySelector("svg.lucide-clock")).toBeTruthy();
+  const row = [...tasksSection!.querySelectorAll("button")].find(item => (item.textContent ?? "").includes("Cortar migración Rust"));
+  expect(row).toBeTruthy();
+  const expectedTime = new Date(at).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
+  expect(row!.textContent).toContain("Una vez");
+  expect(row!.textContent).toContain(expectedTime);
+  expect(row!.textContent).toContain("…");
+  await act(async () => { row!.click(); });
+  expect(openedTasks).toBe(1);
+
+  // Sin la prop (feature apagada), la sección no aparece.
+  await renderCard([], noop);
+  expect(document.querySelector('section[aria-label="Tareas programadas"]')).toBeNull();
 });
 
 test("un resultado web sigue abriendo como navegador", async () => {

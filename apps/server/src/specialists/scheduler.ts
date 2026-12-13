@@ -7,7 +7,7 @@ import { nativeSessionDirectory } from "../opencode-v2-session-home.js";
 import { closeIsolation, createIsolation } from "./isolation/service.js";
 import { specialistStore } from "./store.js";
 import { dataPath, dataRelative } from "./project-data.js";
-import { appendRun, finishRun, identifyRun, isolateRun, listTasks, missedOccurrences, nextRun, patchTask, type SpecialistTask, type SpecialistTaskRun, type TaskPermissionMode } from "./tasks.js";
+import { appendRun, finishRun, identifyRun, isolateRun, listTasks, missedOccurrences, nextRunFrom, patchTask, type SpecialistTask, type SpecialistTaskRun, type TaskPermissionMode } from "./tasks.js";
 import type { ServerConfig } from "../types.js";
 
 /** The local recurring-run loop. Mirrors task-continuity's rules: a single in-flight tick,
@@ -16,6 +16,15 @@ import type { ServerConfig } from "../types.js";
  *  project workspace (comex/tareas/<taskId>/runs/) so a person — and the agent — can audit them. */
 
 const TICK_MS = 10_000;
+/** While nothing is due soon the loop sleeps up to this long between scans (a task created or
+ *  edited meanwhile is picked up at the next scan, so a near-term one-shot can fire up to
+ *  IDLE_MS late — the same order as a suspend/resume, and catchUp still applies). */
+const IDLE_MS = 30_000;
+const MIN_WAKE_MS = 1_000;
+/** Dispatches/observations in one tick run with this bounded parallelism: one slow engine call
+ *  (up to its 20 s timeout) no longer blocks every other due task behind it. Claims stay safe
+ *  because patchTask/appendRun are serialized per application. */
+const TICK_CONCURRENCY = 4;
 const RUN_TIMEOUT_MS = 15 * 60_000;
 /** A "manual" run that waits for an approval is kept this long before it is retired. */
 const MANUAL_WAIT_MS = 24 * 60 * 60_000;
@@ -55,6 +64,18 @@ export function taskPermissionReplies(mode: TaskPermissionMode, autoEnabled: boo
 
 let active: SpecialistScheduler | undefined;
 export function currentSpecialistScheduler(): SpecialistScheduler | undefined { return active; }
+
+/** Run thunks with at most `limit` in flight. Thunks must handle their own errors. */
+async function runBounded(thunks: Array<() => Promise<void>>, limit: number) {
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, thunks.length) }, async () => {
+    while (next < thunks.length) {
+      const thunk = thunks[next++]!;
+      await thunk();
+    }
+  });
+  await Promise.all(workers);
+}
 
 export async function createSpecialistScheduler(config: ServerConfig, request: (request: Request) => Promise<Response>) {
   const bootedAt = Date.now();
@@ -133,7 +154,8 @@ export async function createSpecialistScheduler(config: ServerConfig, request: (
           missed: mode === "scheduled" && t.nextRunAt !== null ? missedOccurrences(t.schedule, t.nextRunAt, startedAt) : 0,
           evidencePath: null, skippedLogged: false, isolationId: null,
         },
-        nextRunAt: mode === "scheduled" ? nextRun(t.schedule, startedAt) : t.nextRunAt,
+        // Anchored to the due instant, not to whenever this dispatch ran: no interval drift.
+        nextRunAt: mode === "scheduled" ? nextRunFrom(t.schedule, t.nextRunAt, startedAt) : t.nextRunAt,
       };
     });
     const running = claimed.running!;
@@ -203,9 +225,10 @@ export async function createSpecialistScheduler(config: ServerConfig, request: (
     return { sessions, requests };
   };
 
-  const observe = async (applicationId: string, task: SpecialistTask, projectRoot: string | null) => {
+  /** Returns true when the run was finished (cleared) by this observation. */
+  const observe = async (applicationId: string, task: SpecialistTask, projectRoot: string | null): Promise<boolean> => {
     const running = task.running;
-    if (!running) return;
+    if (!running) return false;
     const finish = async (status: "ok" | "failed", detail: string | null) => {
       await finishRun(config, applicationId, task.id, running.startedAt, { status, detail: detail ?? "" });
       if (running.evidencePath && projectRoot) {
@@ -236,19 +259,21 @@ export async function createSpecialistScheduler(config: ServerConfig, request: (
     const timeout = waitingForPerson ? MANUAL_WAIT_MS : RUN_TIMEOUT_MS;
     if (Date.now() - running.startedAt > timeout) {
       await finish("failed", waitingForPerson ? "La corrida esperó una aprobación durante 24 horas; revisa el chat de la tarea." : "La corrida superó 15 minutos sin confirmarse; revisa el chat de la tarea.");
-      return;
+      return true;
     }
-    if (!running.sessionId) return; // crashed between claim and create; the timeout above covers it
+    if (!running.sessionId) return false; // crashed between claim and create; the timeout above covers it
     try {
       const messages = payload(await call(running.workspaceId, `/session/${encodeURIComponent(running.sessionId)}/message?order=desc&limit=10`));
-      if (!Array.isArray(messages)) return;
+      if (!Array.isArray(messages)) return false;
       // The engine pages newest-first: take the FIRST assistant, not the oldest of the window.
       const assistant = messages.find(message => isRecord(message) && message.type === "assistant");
-      if (!assistant || !isRecord(assistant) || !isRecord(assistant.time) || !Number(assistant.time.completed)) return;
+      if (!assistant || !isRecord(assistant) || !isRecord(assistant.time) || !Number(assistant.time.completed)) return false;
       const failed = assistant.outcome === "failed" || assistant.outcome === "interrupted" || assistant.error != null;
       await finish(failed ? "failed" : "ok", failed ? "El motor terminó con un error o una interrupción. Revisa el chat de la tarea." : null);
+      return true;
     } catch {
       // Engine unavailable right now: the timeout will retire the run if it never comes back.
+      return false;
     }
   };
 
@@ -263,44 +288,79 @@ export async function createSpecialistScheduler(config: ServerConfig, request: (
     await patchTask(config, applicationId, task.id, t => ({ ...t, running: t.running ? { ...t.running, skippedLogged: true } : t.running })).catch(() => undefined);
   };
 
+  /** Absolute instant the timer should next wake the loop (adaptive: see armTimer). */
+  let nextWakeAt = bootedAt + TICK_MS;
+
   const tick = () => {
     if (ticking) return ticking;
     ticking = (async () => {
-      if (stopped || config.readOnly || !scheduledTasksEnabled()) return;
+      if (stopped || config.readOnly || !scheduledTasksEnabled()) { nextWakeAt = Date.now() + IDLE_MS; return; }
       const store = await specialistStore(config);
+      const scannedAt = Date.now();
+      let earliest: number | null = null;
+      const consider = (at: number | null) => { if (at !== null) earliest = earliest === null ? at : Math.min(earliest, at); };
+      const thunks: Array<() => Promise<void>> = [];
       for (const application of store.list().applications) {
         if (stopped) break;
         // One application's unreadable tasks must not stop the others' schedules.
         const tasks = await listTasks(config, application.id).catch(() => null);
         if (!tasks) continue;
+        const roots = store.projectsFor(application.id);
         for (const task of tasks) {
-          const roots = store.projectsFor(application.id);
           const root = roots.find(entry => entry.workspaceId === task.running?.workspaceId)?.rootPath ?? roots[0]?.rootPath ?? null;
           if (task.running) {
-            await observe(application.id, task, root).catch(() => undefined);
-            const fresh = (await listTasks(config, application.id)).find(entry => entry.id === task.id);
-            if (fresh?.running && fresh.enabled && fresh.nextRunAt !== null && fresh.nextRunAt <= Date.now()) await markSkipped(application.id, fresh).catch(() => undefined);
+            consider(scannedAt + TICK_MS);
+            thunks.push(async () => {
+              const finished = await observe(application.id, task, root).catch(() => false);
+              if (finished) return;
+              // Only a still-claimed run whose next occurrence already passed needs the overlap
+              // line, and only then is a fresh re-read worth it (the common case skips it).
+              if (!(task.enabled && task.nextRunAt !== null && task.nextRunAt <= Date.now() && !task.running?.skippedLogged)) return;
+              const fresh = (await listTasks(config, application.id)).find(entry => entry.id === task.id);
+              if (fresh?.running && fresh.enabled && fresh.nextRunAt !== null && fresh.nextRunAt <= Date.now()) await markSkipped(application.id, fresh).catch(() => undefined);
+            });
             continue;
           }
-          if (task.enabled && task.nextRunAt !== null && task.nextRunAt <= Date.now()) {
+          if (task.enabled && task.nextRunAt !== null) {
+            if (task.nextRunAt > Date.now()) { consider(task.nextRunAt); continue; }
+            consider(scannedAt + TICK_MS);
             if (!task.catchUp && (task.nextRunAt < bootedAt || Date.now() - task.nextRunAt > 60_000)) {
-              const now = Date.now();
-              const skipped = await patchTask(config, application.id, task.id, current => {
-                if (current.running || current.nextRunAt !== task.nextRunAt || !current.enabled) throw new ApiError(409, "task_changed", "La tarea cambió durante la revisión del horario.");
-                return { ...current, nextRunAt: nextRun(current.schedule, now), lastStatus: "skipped", ...(current.schedule.kind === "once" ? { enabled: false } : {}) };
-              }).catch(() => null);
-              if (!skipped) continue;
-              await appendRun(config, application.id, task.id, { at: now, mode: "scheduled", missed: missedOccurrences(task.schedule, task.nextRunAt, now), workspaceId: roots[0]?.workspaceId ?? "none", sessionId: null, status: "skipped_missed", detail: "El horario pasó con la aplicación cerrada o suspendida. No se ejecutó." }).catch(() => undefined);
-            } else await dispatch(application.id, task, "scheduled").catch(() => undefined);
+              const dueAt = task.nextRunAt;
+              thunks.push(async () => {
+                const now = Date.now();
+                const skipped = await patchTask(config, application.id, task.id, current => {
+                  if (current.running || current.nextRunAt !== dueAt || !current.enabled) throw new ApiError(409, "task_changed", "La tarea cambió durante la revisión del horario.");
+                  return { ...current, nextRunAt: nextRunFrom(current.schedule, current.nextRunAt, now), lastStatus: "skipped", ...(current.schedule.kind === "once" ? { enabled: false } : {}) };
+                }).catch(() => null);
+                if (!skipped) return;
+                await appendRun(config, application.id, task.id, { at: now, mode: "scheduled", missed: missedOccurrences(task.schedule, dueAt, now), workspaceId: roots[0]?.workspaceId ?? "none", sessionId: null, status: "skipped_missed", detail: "El horario pasó con la aplicación cerrada o suspendida. No se ejecutó." }).catch(() => undefined);
+              });
+            } else {
+              thunks.push(async () => { await dispatch(application.id, task, "scheduled").catch(() => undefined); });
+            }
           }
         }
       }
-    })().finally(() => { ticking = undefined; });
+      nextWakeAt = earliest === null ? Date.now() + IDLE_MS : earliest;
+      await runBounded(thunks, TICK_CONCURRENCY);
+    })()
+      // A failed scan backs off to the idle cadence instead of the timer retrying every second.
+      .then(() => undefined, (error: unknown) => { nextWakeAt = Date.now() + IDLE_MS; throw error; })
+      .finally(() => { ticking = undefined; });
     return ticking;
   };
 
-  const timer = setInterval(() => void tick().catch(() => undefined), TICK_MS);
-  timer.unref();
+  // Self-scheduling timer instead of a fixed interval: sleep until the earliest interesting
+  // instant (next due run, or the next observation poll for a live run), capped at IDLE_MS so
+  // creations/edits made meanwhile are still picked up promptly.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const armTimer = () => {
+    if (stopped) return;
+    const delayMs = Math.min(IDLE_MS, Math.max(MIN_WAKE_MS, nextWakeAt - Date.now()));
+    timer = setTimeout(() => { void tick().then(armTimer, armTimer); }, delayMs);
+    timer.unref();
+  };
+  armTimer();
 
   const controller: SpecialistScheduler = {
     async trigger(applicationId, taskId) {
@@ -339,7 +399,7 @@ export async function createSpecialistScheduler(config: ServerConfig, request: (
       }
     },
     tick,
-    async stop() { stopped = true; clearInterval(timer); if (active === controller) active = undefined; },
+    async stop() { stopped = true; if (timer) clearTimeout(timer); if (active === controller) active = undefined; },
   };
   active = controller;
   return controller;

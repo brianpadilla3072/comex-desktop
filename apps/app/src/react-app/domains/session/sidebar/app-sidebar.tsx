@@ -182,7 +182,7 @@ import { isSameWorkbenchSession, useWorkbenchStore } from "../chat/workbench-sto
 import { shouldHideAttachedSideChat } from "./side-chat-status";
 import { SidebarDestination } from "./sidebar-destination";
 import { ResultsInboxBadge, resultsInboxNavLabel } from "../../results-inbox/results-inbox-badge";
-import { SessionTitle } from "./session-title";
+import { isScheduledTaskRunTitle, SessionTitle } from "./session-title";
 import { isKeyboardFocus } from "./session-title-marquee";
 import { getSessionOrder } from "./session-order";
 import { SESSION_DRAG_TYPE, SessionDragScope, SessionReorderList, useDraggedSession, useSessionReorderTarget } from "./session-reorder";
@@ -2582,6 +2582,7 @@ export function SessionMenuItem({
   const unreadIds = useUnreadSessionIds();
   const isSelected = ctx.selectedSessionId === session.id;
   const displayTitle = getDisplaySessionTitle(session.title);
+  const scheduledTaskRun = isScheduledTaskRunTitle(session.title);
   const itemTitle = workspaceName ? `${displayTitle} — ${workspaceName}` : displayTitle;
   const sessionActivityStatus = ctx.sessionStatusById?.[session.id];
   const sessionAttentionLabel = ctx.sessionAttentionLabelById?.[session.id];
@@ -2636,6 +2637,10 @@ export function SessionMenuItem({
         : isUnread
           ? `${displayTitle}, ${t("workspace_list.session_unread")}`
           : itemTitle;
+  const rowAccessibleLabel = scheduledTaskRun ? `${accessibleState}, tarea programada` : accessibleState;
+  const scheduledClock = scheduledTaskRun
+    ? <Clock3 aria-hidden="true" data-scheduled-task-icon className="size-3.5 shrink-0 self-center text-muted-foreground" />
+    : null;
 
   const rowButtonStyle = { paddingInlineStart: sidebarRowPaddingInlineStart(0) };
   const waitingKind = isNeedsAttentionSessionStatus(sessionActivityStatus) ? ctx.sessionAttentionKindById?.[session.id] : undefined;
@@ -2702,6 +2707,7 @@ export function SessionMenuItem({
           <SidebarMenuSubButton
             render={<button type="button" />}
             isActive={isSelected}
+            data-scheduled-task={scheduledTaskRun ? "true" : undefined}
             data-session-tab-id={session.id}
             data-testid={`sidebar-session-${session.id}`}
             data-session-tab-active={isSelected ? "true" : undefined}
@@ -2711,7 +2717,7 @@ export function SessionMenuItem({
             onPointerLeave={() => setIsTitleHovered(false)}
             onFocus={(event) => setIsTitleFocused(isKeyboardFocus(event.currentTarget))}
             onBlur={() => setIsTitleFocused(false)}
-            aria-label={accessibleState}
+            aria-label={rowAccessibleLabel}
             aria-description={shortcutDigit === undefined ? undefined : sessionNumberShortcutDescription(ctx.sessionNumberShortcutOs, shortcutDigit)}
             aria-keyshortcuts={ariaKeyShortcuts}
             className={cn(
@@ -2726,6 +2732,7 @@ export function SessionMenuItem({
             {subtitle ? (
               <>
                 <span className="flex h-[18px] w-4 shrink-0 items-center justify-center">{leading}</span>
+                {scheduledClock}
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="flex h-[18px] min-w-0 items-center leading-[18px]">
                     <SessionTitle intent={titleIntent} title={displayTitle} tooltip={itemTitle} />
@@ -2744,6 +2751,7 @@ export function SessionMenuItem({
             ) : (
               <>
                 {leading}
+                {scheduledClock}
                 <SessionTitle intent={titleIntent} title={displayTitle} tooltip={itemTitle} />
                 {ctx.feedEnabled ? (
                   <SessionNumberShortcutSlot digit={shortcutDigit} sharedWithMenu>
@@ -2800,9 +2808,11 @@ function RecentSessionRow({ group, session }: { group: WorkspaceSessionGroup; se
         <div className="relative min-w-0 flex-1">
           <SidebarMenuButton
             isActive={ctx.selectedWorkspaceId === group.workspace.id && ctx.selectedSessionId === session.id}
+            data-scheduled-task={isScheduledTaskRunTitle(session.title) ? "true" : undefined}
             onClick={() => ctx.onOpenSession(group.workspace.id, session.id)}
             title={displayTitle}
           >
+            {isScheduledTaskRunTitle(session.title) ? <Clock3 aria-hidden="true" data-scheduled-task-icon className="size-3.5 shrink-0 text-muted-foreground" /> : null}
             <span className="truncate">{displayTitle}</span>
           </SidebarMenuButton>
         </div>

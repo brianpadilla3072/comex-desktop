@@ -339,11 +339,11 @@ function ApplicationForm({ client, catalog, existing, preferredWorkspaceId, onCl
 
 export function SpecialistApplicationSwitcher({ fallbackName }: { fallbackName: string }) {
   const state = useSpecialistApplications();
-  if (!state?.catalog?.enabled) return <span className="truncate text-[15px] font-medium tracking-[-0.4px]" title={fallbackName}>{fallbackName}</span>;
+  if (!state?.catalog?.enabled) return <span className="min-w-0 truncate text-[15px] font-medium tracking-[-0.4px]" title={fallbackName}>{fallbackName}</span>;
   const name = state.active?.name ?? fallbackName;
   const writable = state.catalog.writable !== false;
   return <DropdownMenu>
-    <DropdownMenuTrigger render={<Button variant="ghost" className="titlebar-no-drag min-w-0 max-w-full gap-1 px-1 text-[15px]" aria-label="Cambiar aplicación especialista" title={name} disabled={state.busy} />}><span className="truncate">{name}</span><ChevronDown className="size-3 shrink-0" /></DropdownMenuTrigger>
+    <DropdownMenuTrigger render={<Button variant="ghost" className="titlebar-no-drag shrink min-w-0 max-w-full gap-1 px-1 text-[15px]" aria-label="Cambiar aplicación especialista" title={name} disabled={state.busy} />}><span className="min-w-0 truncate">{name}</span><ChevronDown className="size-3 shrink-0" /></DropdownMenuTrigger>
     <DropdownMenuContent align="start" className="w-72">
       {state.catalog.applications.map(app => <DropdownMenuItem key={app.id} onClick={() => void state.open(app)}><span className="min-w-0"><span className="block truncate">{app.name}{app.id === state.active?.id ? " ✓" : ""}</span><span className="block truncate text-xs text-muted-foreground">{app.specialty}</span></span></DropdownMenuItem>)}
       {state.catalog.applications.length ? <DropdownMenuSeparator /> : null}

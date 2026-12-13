@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import { ApiError } from "../errors.js";
@@ -133,10 +133,26 @@ function serialize<T>(id: string, work: () => Promise<T>): Promise<T> {
   return current;
 }
 
-async function readJson<T>(path: string, fallback: T): Promise<T> {
-  try { const value: unknown = JSON.parse(await readFile(path, "utf8")); return value as T; }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return fallback; throw error; }
+/** Parsed-file cache keyed by (mtimeMs, size): the scheduler ticks every few seconds and used to
+ *  re-read + re-parse (JSON + Zod per entry) every tasks/run-log file on every tick. A stat is far
+ *  cheaper, and any writer — this process (serialized above) or another one — changes mtime/size,
+ *  so a stale entry is never served. Callers get shallow copies so they cannot poison the cache. */
+type FileCacheEntry<T> = { mtimeMs: number; size: number; value: T[] };
+const tasksCache = new Map<string, FileCacheEntry<SpecialistTask>>();
+const runsCache = new Map<string, FileCacheEntry<SpecialistTaskRun>>();
+const FILE_CACHE_LIMIT = 512;
+function remember<T>(cache: Map<string, FileCacheEntry<T>>, path: string, entry: FileCacheEntry<T>) {
+  if (cache.size >= FILE_CACHE_LIMIT && !cache.has(path)) {
+    const oldest = cache.keys().next().value;
+    if (oldest) cache.delete(oldest);
+  }
+  cache.set(path, entry);
 }
+async function statOrNull(path: string) {
+  try { return await stat(path); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw error; }
+}
+const copyOf = <T extends object>(entries: T[]): T[] => entries.map(entry => ({ ...entry }));
 
 async function writeJson(path: string, value: unknown) {
   await mkdir(dirname(path), { recursive: true });
@@ -169,6 +185,21 @@ export function nextRun(schedule: SpecialistSchedule, from: number): number | nu
   return null;
 }
 
+/** The first instant strictly after `from`, anchored to the cadence that produced `due`.
+ *  For intervals this matters: advancing from the previous due instant (instead of from whenever
+ *  the dispatch happened to run) stops a slow tick from pushing every later run later and later.
+ *  Wall-clock schedules (daily/weekly/monthly) are already anchored; a future `due` is kept. */
+export function nextRunFrom(schedule: SpecialistSchedule, due: number | null, from: number): number | null {
+  if (schedule.kind === "interval") {
+    const step = schedule.everyMinutes * 60_000;
+    if (due === null) return from + step;
+    if (due > from) return due;
+    return due + (Math.floor((from - due) / step) + 1) * step;
+  }
+  if (due !== null && due > from) return due;
+  return nextRun(schedule, from);
+}
+
 /** Occurrences lost between `due` and `now` (coalesced, never replayed as a burst). */
 export function missedOccurrences(schedule: SpecialistSchedule, due: number, now: number): number {
   if (schedule.kind !== "interval") return due < now ? 1 : 0;
@@ -176,14 +207,24 @@ export function missedOccurrences(schedule: SpecialistSchedule, due: number, now
 }
 
 async function loadTasks(config: Pick<ServerConfig, "configPath">, id: string): Promise<SpecialistTask[]> {
-  let value: unknown;
-  try { value = await readJson<unknown>(tasksFile(config, id), []); }
-  catch (error) {
+  const path = tasksFile(config, id);
+  const info = await statOrNull(path);
+  if (!info) { tasksCache.delete(path); return []; }
+  const hit = tasksCache.get(path);
+  if (hit && hit.mtimeMs === info.mtimeMs && hit.size === info.size) return copyOf(hit.value);
+  let parsed: SpecialistTask[];
+  try {
+    const value: unknown = JSON.parse(await readFile(path, "utf8"));
+    parsed = Array.isArray(value)
+      ? value.flatMap(entry => { try { return [taskSchema.parse(entry)]; } catch { return []; } })
+      : [];
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") { tasksCache.delete(path); return []; }
     if (error instanceof SyntaxError) throw new ApiError(409, "tasks_unreadable", "El archivo de tareas de esta aplicación está dañado. Renombra tasks.json en la carpeta de la aplicación para empezar de nuevo.");
     throw error;
   }
-  if (!Array.isArray(value)) return [];
-  return value.flatMap(entry => { try { return [taskSchema.parse(entry)]; } catch { return []; } });
+  remember(tasksCache, path, { mtimeMs: info.mtimeMs, size: info.size, value: parsed });
+  return copyOf(parsed);
 }
 
 export function listTasks(config: Pick<ServerConfig, "configPath">, id: string): Promise<SpecialistTask[]> {
@@ -308,9 +349,19 @@ export async function listRuns(config: Pick<ServerConfig, "configPath">, id: str
   if (!isTaskId(taskId)) return [];
   // The run log is history: an unreadable one counts as empty and is rewritten on the next run,
   // so it can never keep a finished task marked as running.
-  const value = await readJson<unknown>(runLogFile(config, id, taskId), []).catch(() => []);
-  if (!Array.isArray(value)) return [];
-  return value.flatMap(entry => { try { return [runSchema.parse(entry)]; } catch { return []; } });
+  const path = runLogFile(config, id, taskId);
+  try {
+    const info = await statOrNull(path);
+    if (!info) { runsCache.delete(path); return []; }
+    const hit = runsCache.get(path);
+    if (hit && hit.mtimeMs === info.mtimeMs && hit.size === info.size) return copyOf(hit.value);
+    const value: unknown = JSON.parse(await readFile(path, "utf8"));
+    const parsed = Array.isArray(value)
+      ? value.flatMap(entry => { try { return [runSchema.parse(entry)]; } catch { return []; } })
+      : [];
+    remember(runsCache, path, { mtimeMs: info.mtimeMs, size: info.size, value: parsed });
+    return copyOf(parsed);
+  } catch { return []; }
 }
 
 export function appendRun(config: Pick<ServerConfig, "configPath">, id: string, taskId: string, run: SpecialistTaskRun) {

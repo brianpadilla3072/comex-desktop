@@ -8,7 +8,7 @@ import { workspaceIdForPath } from "../src/workspaces.js";
 import { openSpecialistStore, specialistStore, applicationInput } from "../src/specialists/store.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { inspectSpecialistPack, saveSpecialistPack } from "../src/specialists/packs.js";
-import { createTask, deleteTask, listRuns, listTasks, missedOccurrences, nextRun, patchTask, updateTask } from "../src/specialists/tasks.js";
+import { createTask, deleteTask, listRuns, listTasks, missedOccurrences, nextRun, nextRunFrom, patchTask, updateTask } from "../src/specialists/tasks.js";
 import { createSpecialistScheduler } from "../src/specialists/scheduler.js";
 import { runLibraryTool, syncLibraryToolPlugin } from "../src/specialists/library-tool-api.js";
 import { registerSpecialistRoutes } from "../src/specialists/routes.js";
@@ -37,6 +37,34 @@ test("schedule math honors minutes, local times and one-shots", () => {
   assert.equal(missedOccurrences({ kind: "interval", everyMinutes: 20 }, from - 50 * 60_000, from), 2);
   assert.equal(missedOccurrences({ kind: "interval", everyMinutes: 20 }, from - 60 * 60_000, from), 3);
   assert.equal(missedOccurrences({ kind: "interval", everyMinutes: 20 }, from, from), 0);
+  // Anchored advance: a run dispatched 50 min late keeps the original cadence (next at due+60m),
+  // instead of drifting to whenever the dispatch happened (from+20m).
+  assert.equal(nextRunFrom({ kind: "interval", everyMinutes: 20 }, from - 50 * 60_000, from), from + 10 * 60_000);
+  assert.equal(nextRunFrom({ kind: "interval", everyMinutes: 20 }, from + 5 * 60_000, from), from + 5 * 60_000);
+  assert.equal(nextRunFrom({ kind: "interval", everyMinutes: 20 }, null, from), from + 20 * 60_000);
+  assert.equal(nextRunFrom({ kind: "daily", hour: 15, minute: 0 }, from, from), new Date(2026, 10, 9, 15, 0).getTime());
+  assert.equal(nextRunFrom({ kind: "daily", hour: 15, minute: 0 }, from + 3_600_000, from), from + 3_600_000);
+  assert.equal(nextRunFrom({ kind: "once", at: from - 1 }, from - 1, from), null);
+});
+
+test("task reads see external rewrites and callers cannot poison the cache", async () => {
+  const { root, config, app } = await fixture();
+  try {
+    const task = await createTask(config, app.id, { name: "cache", prompt: "Original.", schedule: { kind: "interval", everyMinutes: 20 } });
+    const listed = (await listTasks(config, app.id)).find(t => t.id === task.id)!;
+    listed.name = "envenenado";
+    listed.prompt = "pisado";
+    const again = (await listTasks(config, app.id)).find(t => t.id === task.id)!;
+    assert.equal(again.name, "cache");
+    assert.equal(again.prompt, "Original.");
+    // Another process rewrites tasks.json: the mtime/size stamp must miss and reload.
+    const file = join(root, "specialists", app.id, "tasks.json");
+    const raw = JSON.parse(await readFile(file, "utf8")) as Array<Record<string, unknown>>;
+    raw.find(entry => entry.id === task.id)!.prompt = "Editado fuera del proceso.";
+    await writeFile(file, JSON.stringify(raw));
+    const reloaded = (await listTasks(config, app.id)).find(t => t.id === task.id)!;
+    assert.equal(reloaded.prompt, "Editado fuera del proceso.");
+  } finally { await rmAll(root); }
 });
 
 async function fixture() {
@@ -258,6 +286,47 @@ test("the scheduler claims before dispatch, records the run and finalizes it", a
       const callsBefore = state.calls.length;
       await withFlag("false", () => scheduler.tick());
       assert.equal(state.calls.length, callsBefore);
+    });
+    await scheduler.stop();
+  } finally { await rmAll(root); }
+});
+
+test("one tick dispatches several due tasks concurrently, not one slow dispatch at a time", async () => {
+  const { root, config, app, store } = await fixture();
+  try {
+    const project = join(root, "project-par");
+    await mkdir(project, { recursive: true });
+    const workspaceId = workspaceIdForPath(project);
+    config.workspaces.push({ id: workspaceId, path: project });
+    store.bind(workspaceId, app.id, project);
+    const state: EngineState = { completed: false, calls: [] };
+    const engine = fakeEngine(state);
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const slowEngine = async (request: Request) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      try {
+        await new Promise(resolve => setTimeout(resolve, 120));
+        return await engine(request);
+      } finally { inFlight -= 1; }
+    };
+    const scheduler = await createSpecialistScheduler(config as unknown as ServerConfig, slowEngine);
+    await withFlag("true", async () => {
+      const first = await createTask(config, app.id, { name: "par-a", prompt: "A.", schedule: { kind: "interval", everyMinutes: 20 } });
+      const second = await createTask(config, app.id, { name: "par-b", prompt: "B.", schedule: { kind: "interval", everyMinutes: 20 } });
+      await patchTask(config, app.id, first.id, t => ({ ...t, nextRunAt: Date.now() - 1000 }));
+      await patchTask(config, app.id, second.id, t => ({ ...t, nextRunAt: Date.now() - 1000 }));
+      await scheduler.tick();
+      const tasks = await listTasks(config, app.id);
+      assert.equal(tasks.find(t => t.id === first.id)?.lastStatus, "running");
+      assert.equal(tasks.find(t => t.id === second.id)?.lastStatus, "running");
+      assert.ok(maxInFlight >= 2, `expected overlapping engine calls, got max ${maxInFlight}`);
+      state.completed = true;
+      await scheduler.tick();
+      const done = await listTasks(config, app.id);
+      assert.equal(done.find(t => t.id === first.id)?.lastStatus, "ok");
+      assert.equal(done.find(t => t.id === second.id)?.lastStatus, "ok");
     });
     await scheduler.stop();
   } finally { await rmAll(root); }

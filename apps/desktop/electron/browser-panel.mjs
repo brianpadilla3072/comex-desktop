@@ -2,6 +2,7 @@
 // proxy configuration, and browser IPC registrations. Extracted from
 // main.mjs as a factory so the main process only owns window creation.
 import { createBrowserWebView } from "./browser-web-view.mjs";
+import { BROWSER_SESSION_PARTITION, persistentBrowserSession } from "./browser-session.mjs";
 import { constants as fsConstants } from "node:fs";
 import { access, lstat, realpath } from "node:fs/promises";
 import path from "node:path";
@@ -30,7 +31,11 @@ import { createWebMcpFramePolicy } from "./webmcp-policy.mjs";
 import { parseFeatureEnvironment, resolveFeature } from "@openwork/features";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const BROWSER_SESSION_PARTITION = "persist:openwork-browser";
+/** Chrome-shaped UA matching the bundled Chromium: a stale hard-coded version (Chrome/131 on a
+ *  much newer Chromium) is exactly the mismatch Google's sign-in integrity check rejects with
+ *  «This browser or app may not be secure». Derive the major from process.versions.chrome. */
+const BROWSER_CHROME_MAJOR = Number.parseInt((process.versions.chrome ?? "").split(".")[0] ?? "", 10);
+const BROWSER_USER_AGENT = `Mozilla/5.0 (${process.platform === "darwin" ? "Macintosh; Intel Mac OS X 10_15_7" : process.platform === "win32" ? "Windows NT 10.0; Win64; x64" : "X11; Linux x86_64"}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${Number.isFinite(BROWSER_CHROME_MAJOR) && BROWSER_CHROME_MAJOR > 0 ? BROWSER_CHROME_MAJOR : 131}.0.0.0 Safari/537.36`;
 const BROWSER_DEFAULT_URL = "about:blank";
 // URL a user-initiated new tab (the "+" button / opening the browser panel)
 // lands on. The agent's programmatic path keeps BROWSER_DEFAULT_URL.
@@ -374,7 +379,11 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, che
   let webMcpFramePolicy = null;
   function ensureBrowserSession() {
     if (!browserSession) {
-      browserSession = session.fromPartition(BROWSER_SESSION_PARTITION);
+      browserSession = persistentBrowserSession(session);
+      // Compatibility override from the existing browser configuration. This
+      // does not make Electron a supported Google sign-in browser: providers
+      // may reject embedded login independently of the user-agent string.
+      browserSession.setUserAgent(BROWSER_USER_AGENT);
       // Capture the first response, before a view can load any document.
       webMcpFramePolicy = createWebMcpFramePolicy(browserSession);
       webMcpFramePolicy.install();
@@ -1081,6 +1090,9 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, che
         partition: BROWSER_SESSION_PARTITION,
       },
     });
+    // Match the existing session-level compatibility override; it does not
+    // guarantee acceptance by an authentication provider.
+    view.webContents.setUserAgent(BROWSER_USER_AGENT);
     const tab = {
       tabId, view, favicon: null, background: false, automationProtected,
       deferBackground,
