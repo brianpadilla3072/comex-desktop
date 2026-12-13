@@ -182,7 +182,10 @@ async function smoke() {
       const version = powershellVersion(exe);
       console.log(`[windows-packaged-smoke] installed exe=${exe} version=${version}`);
       if (expectedVersion && version !== expectedVersion) {
-        throw new Error(`Installed version is ${version}, expected ${expectedVersion}`);
+        // Windows file versions are numeric quads: a -dev.N prerelease stamps as its base X.Y.Z.
+        if (version !== expectedVersion.split("-")[0]) {
+          throw new Error(`Installed version is ${version}, expected ${expectedVersion}`);
+        }
       }
       return version;
     });
