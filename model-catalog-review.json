@@ -1,6 +1,6 @@
 {
   "source": "https://models.dev/api.json",
-  "revision": 6,
+  "revision": 7,
   "changes": [
     {
       "providerID": "opencode-go",
